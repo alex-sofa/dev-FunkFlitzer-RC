@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1740 1002" width="1740" height="1002" font-family="Bahnschrift, 'Arial Narrow', 'Segoe UI', system-ui, sans-serif">
+  <title>Night map (black and white), traced roughly from a map of the Lake Constance shore between Hagnau and Friedrichshafen</title>
+  <defs>
+    <pattern id="streets" width="15" height="15" patternUnits="userSpaceOnUse" patternTransform="rotate(17)">
+      <path d="M0 0H15M0 0V15" stroke="#4a515b" stroke-width="1" fill="none"/>
+    </pattern>
+    <pattern id="waves" width="40" height="13" patternUnits="userSpaceOnUse">
+      <path d="M0 6 Q10 2 20 6 T40 6" stroke="#10161d" stroke-width="1.4" fill="none"/>
+    </pattern>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4"/>
+      <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0"/>
+    </filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="3"/></filter>
+    <style>
+      .big  { fill: #f2f5f9; font-size: 21px; font-weight: 800; letter-spacing: .14em; text-anchor: middle; paint-order: stroke; stroke: #05070a; stroke-width: 5px; }
+      .mid  { fill: #aeb6c2; font-size: 13px; font-weight: 700; letter-spacing: .18em; text-anchor: middle; paint-order: stroke; stroke: #05070a; stroke-width: 4px; }
+      .tiny { fill: #6f7783; font-size: 11px; font-weight: 600; letter-spacing: .16em; text-anchor: middle; }
+      .shield { fill: #e8c43a; stroke: #05070a; stroke-width: 1.5px; }
+      .shieldt { fill: #05070a; font-size: 11px; font-weight: 800; text-anchor: middle; }
+      .lake { fill: #0a0e14; font-size: 64px; font-weight: 900; letter-spacing: .6em; text-anchor: middle; font-style: italic; }
+    </style>
+  </defs>
+
+  <!-- land -->
+  <rect width="1740" height="1002" fill="#12151a"/>
+
+  <!-- streams -->
+  <g fill="none" stroke="#2a323c" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="480,0 500,50 560,100 600,170 650,230 720,280 790,310 840,330"/>
+    <polyline points="200,60 260,130 300,200 360,260 420,330"/>
+    <polyline points="1250,80 1230,140 1170,190 1130,230"/>
+    <polyline points="80,70 140,120 220,150"/>
+    <polyline points="940,300 1000,260 1060,250"/>
+    <polyline points="1500,120 1470,200 1400,260 1360,300"/>
+    <polyline points="600,420 660,380 720,360 800,360"/>
+  </g>
+
+  <!-- minor roads -->
+  <g fill="none" stroke="#3e444d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="310,262 330,300 370,350 390,420 400,480 420,560 440,600"/>
+    <polyline points="200,320 215,400 180,470 150,520"/>
+    <polyline points="550,176 540,260 560,330 600,380 640,440"/>
+    <polyline points="860,230 880,205 930,215 990,230"/>
+    <polyline points="870,150 920,170 960,195 1010,240 1060,235 1110,225"/>
+    <polyline points="1200,340 1210,420 1220,470 1190,520"/>
+    <polyline points="1380,60 1370,120 1350,200 1360,300 1370,380 1380,480 1385,590"/>
+    <polyline points="1480,300 1560,330 1640,420 1690,470"/>
+    <polyline points="1250,555 1300,520 1380,500 1470,470 1560,460"/>
+    <polyline points="560,655 620,640 680,610 700,560"/>
+    <polyline points="440,630 520,620 590,640 650,650"/>
+    <polyline points="940,425 975,400 1010,380 1060,420 1100,470 1140,510"/>
+    <polyline points="1030,640 1090,640 1150,660 1220,690 1300,700"/>
+    <polyline points="640,440 700,430 770,470"/>
+    <polyline points="1060,235 1130,300 1200,340"/>
+  </g>
+
+  <!-- built-up areas with their street grids -->
+  <g stroke="#2a3038" stroke-width="2">
+    <g fill="#1c2026">
+      <path id="t-markdorf" d="M690 20 L760 5 L860 20 L900 60 L880 110 L820 120 L750 105 L700 70 Z"/>
+      <path id="t-immenstaad" d="M400 690 L450 650 L540 640 L610 660 L640 700 L600 730 L520 735 L440 730 Z"/>
+      <path id="t-hagnau" d="M20 585 L70 570 L130 580 L180 600 L170 625 L100 620 L40 610 Z"/>
+      <path id="t-fischbach" d="M980 640 L1030 620 L1130 650 L1180 700 L1150 760 L1090 760 L1020 720 Z"/>
+      <path id="t-fn" d="M1300 840 L1380 800 L1480 790 L1600 770 L1740 790 L1740 960 L1580 930 L1500 920 L1400 905 L1340 880 Z"/>
+      <path id="t-kluftern" d="M820 360 L880 350 L930 380 L930 440 L880 450 L830 420 Z"/>
+      <path id="t-ailingen" d="M1590 400 L1680 380 L1740 420 L1730 480 L1640 480 Z"/>
+      <ellipse id="t-raderach" cx="1200" cy="345" rx="42" ry="28"/>
+      <ellipse id="t-ittendorf" cx="310" cy="262" rx="40" ry="22"/>
+      <ellipse id="t-kippen" cx="424" cy="632" rx="42" ry="18"/>
+      <ellipse id="t-bergheim" cx="912" cy="140" rx="34" ry="20"/>
+    </g>
+  </g>
+  <g fill="url(#streets)" opacity=".85">
+    <use href="#t-markdorf"/><use href="#t-immenstaad"/><use href="#t-hagnau"/><use href="#t-fischbach"/><use href="#t-fn"/>
+    <use href="#t-kluftern"/><use href="#t-ailingen"/><use href="#t-raderach"/><use href="#t-ittendorf"/><use href="#t-kippen"/><use href="#t-bergheim"/>
+  </g>
+
+  <!-- railway -->
+  <polyline points="745,55 830,100 850,250 900,400 930,430 990,520 1000,640 1060,700 1100,740 1300,830 1494,885" fill="none" stroke="#9aa2ae" stroke-width="2.2" stroke-dasharray="9 7" stroke-linejoin="round"/>
+  <g fill="#9aa2ae" stroke="#05070a" stroke-width="2"><circle cx="745" cy="53" r="6"/><circle cx="928" cy="430" r="6"/><circle cx="997" cy="637" r="6"/><circle cx="1098" cy="740" r="6"/><circle cx="1300" cy="830" r="6"/><circle cx="1494" cy="885" r="6"/></g>
+
+  <!-- the lake -->
+  <path id="lake" d="M0 575 L40 580 L80 590 L130 600 L200 640 L260 672 L330 700 L400 722 L450 731 L500 723 L545 742 L560 770 L600 746 L680 736 L730 721 L745 701 L800 691 L880 689 L960 691 L1030 706 L1080 741 L1130 776 L1200 801 L1290 836 L1350 871 L1420 906 L1500 926 L1580 921 L1650 936 L1740 951 L1740 1002 L0 1002 Z" fill="#06080b"/>
+  <path d="M0 575 L40 580 L80 590 L130 600 L200 640 L260 672 L330 700 L400 722 L450 731 L500 723 L545 742 L560 770 L600 746 L680 736 L730 721 L745 701 L800 691 L880 689 L960 691 L1030 706 L1080 741 L1130 776 L1200 801 L1290 836 L1350 871 L1420 906 L1500 926 L1580 921 L1650 936 L1740 951 L1740 1002 L0 1002 Z" fill="url(#waves)"/>
+  <path d="M0 575 L40 580 L80 590 L130 600 L200 640 L260 672 L330 700 L400 722 L450 731 L500 723 L545 742 L560 770 L600 746 L680 736 L730 721 L745 701 L800 691 L880 689 L960 691 L1030 706 L1080 741 L1130 776 L1200 801 L1290 836 L1350 871 L1420 906 L1500 926 L1580 921 L1650 936 L1740 951" fill="none" stroke="#c9d1db" stroke-width="2" stroke-linejoin="round" opacity=".8"/>
+  <path d="M560 780 L900 860 L1300 940 L1560 1000" fill="none" stroke="#2b3441" stroke-width="1.6" stroke-dasharray="6 8"/>
+  <text class="lake" x="900" y="930">BODENSEE</text>
+
+  <!-- main roads: black casing, light core -->
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <g id="b33"><polyline points="0,365 60,342 120,330 165,326 200,318 250,285 275,278 310,262 360,245 420,224 480,200 550,176 575,150 600,110 630,70 680,25 740,10 790,22 830,40 900,62 960,72 1040,68 1090,52 1130,30 1160,0"/></g>
+    <g id="b31"><polyline points="0,460 40,480 80,520 100,560 150,590 200,618 260,660 330,690 400,715 440,727 470,722 500,705 530,670 560,655 600,662 640,685 680,700 720,690 760,660 790,635 840,610 900,585 950,560 990,525 1020,497 1060,493 1120,500 1180,520 1240,555 1290,600 1300,625 1350,648 1400,675 1440,700 1480,720 1540,728 1620,726 1670,735 1710,790 1740,800"/></g>
+    <g id="l207"><polyline points="820,35 835,100 848,180 850,260 858,330 862,385 900,405 940,425 985,455 1010,495"/><polyline points="862,385 820,420 770,470 730,520 700,570 690,630 696,688"/></g>
+    <g id="side"><polyline points="1015,500 1020,560 1040,620 1065,665 1090,730 1105,745"/><polyline points="1300,625 1330,700 1360,760 1400,830 1420,880"/><polyline points="1440,700 1500,740 1560,800 1600,860"/></g>
+    <g stroke="#05070a" stroke-width="10"><use href="#b33"/><use href="#b31"/><use href="#l207"/></g>
+    <g stroke="#05070a" stroke-width="8"><use href="#side"/></g>
+    <g stroke="#dfe4eb" stroke-width="5"><use href="#b33"/><use href="#b31"/></g>
+    <g stroke="#b5bcc7" stroke-width="3.6"><use href="#l207"/></g>
+    <g stroke="#8d95a1" stroke-width="3"><use href="#side"/></g>
+  </g>
+
+  <!-- road number shields -->
+  <g>
+    <g transform="translate(609,95)"><rect class="shield" x="-13" y="-10" width="26" height="20" rx="5"/><text class="shieldt" y="4">33</text></g>
+    <g transform="translate(423,222)"><rect class="shield" x="-13" y="-10" width="26" height="20" rx="5"/><text class="shieldt" y="4">33</text></g>
+    <g transform="translate(161,327)"><rect class="shield" x="-13" y="-10" width="26" height="20" rx="5"/><text class="shieldt" y="4">33</text></g>
+    <g transform="translate(984,535)"><rect class="shield" x="-13" y="-10" width="26" height="20" rx="5"/><text class="shieldt" y="4">31</text></g>
+    <g transform="translate(1243,555)"><rect class="shield" x="-13" y="-10" width="26" height="20" rx="5"/><text class="shieldt" y="4">31</text></g>
+    <g transform="translate(1429,696)"><rect class="shield" x="-13" y="-10" width="26" height="20" rx="5"/><text class="shieldt" y="4">31</text></g>
+    <g transform="translate(720,674)"><rect class="shield" x="-13" y="-10" width="26" height="20" rx="5"/><text class="shieldt" y="4">31</text></g>
+  </g>
+
+  <!-- labels -->
+  <g>
+    <text class="big" x="780" y="30">MARKDORF</text>
+    <text class="big" x="130" y="595">HAGNAU</text><text class="mid" x="130" y="613">AM BODENSEE</text>
+    <text class="big" x="530" y="700">IMMENSTAAD</text><text class="mid" x="530" y="718">AM BODENSEE</text>
+    <text class="big" x="1410" y="842">FRIEDRICHSHAFEN</text>
+    <text class="mid" x="424" y="618">KIPPENHAUSEN</text>
+    <text class="mid" x="1036" y="705">FISCHBACH</text>
+    <text class="mid" x="1136" y="688">MANZELL</text>
+    <text class="mid" x="1204" y="336">RADERACH</text>
+    <text class="mid" x="853" y="376">KLUFTERN</text>
+    <text class="tiny" x="912" y="116">BERGHEIM</text>
+    <text class="tiny" x="837" y="254">LIPBACH</text>
+    <text class="tiny" x="310" y="246">ITTENDORF</text>
+    <text class="tiny" x="1080" y="50">HEPBACH</text>
+    <text class="tiny" x="990" y="86">LEIMBACH</text>
+    <text class="tiny" x="1300" y="288">WEILER</text>
+    <text class="tiny" x="1660" y="440">AILINGEN</text>
+    <text class="tiny" x="1236" y="470">UNTERRACHERACH</text>
+    <text class="tiny" x="500" y="56">RIEDERN</text>
+    <text class="tiny" x="1480" y="660">JETTENHAUSEN</text>
+    <text class="tiny" x="1190" y="822">SEEMOOS</text>
+    <text class="tiny" x="1246" y="796">WINDHAG</text>
+    <text class="tiny" x="1590" y="710">ZEPPELINDORF</text>
+  </g>
+
+  <!-- film grain -->
+  <rect width="1740" height="1002" filter="url(#grain)" opacity=".10"/>
+</svg>

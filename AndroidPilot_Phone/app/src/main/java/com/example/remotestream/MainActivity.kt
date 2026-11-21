@@ -1,0 +1,666 @@
+package com.example.remotestream
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
+import android.util.TypedValue
+import android.view.Choreographer
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.Spinner
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import org.webrtc.SurfaceViewRenderer
+
+/**
+ * Single-screen UI (built in code, no XML layouts):
+ *   [ server URL ........ ] [Start/Stop]
+ *   [x] Show camera preview
+ *   status line
+ *   [ debug info (stream + device) ] [ local camera preview ]
+ */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var urlInput: EditText
+    private lateinit var toggle: Button
+    private lateinit var previewSwitch: SwitchCompat
+    private lateinit var cameraSpinner: Spinner
+    private lateinit var controlSwitch: SwitchCompat
+    private lateinit var telemetrySwitch: SwitchCompat
+    private lateinit var rearSwitch: SwitchCompat
+    private lateinit var debugSwitch: SwitchCompat
+    private lateinit var streamPage: LinearLayout
+    private lateinit var usbPage: LinearLayout
+    private lateinit var tabStream: Button
+    private lateinit var tabUsb: Button
+    private lateinit var driveGroup: LinearLayout
+    private lateinit var usbText: TextView
+    private lateinit var usbTestButton: Button
+    private lateinit var armButton: Button
+    private lateinit var lightsButton: Button
+    private lateinit var throttleSpinner: Spinner
+    private var control: UsbControlLink? = null
+
+    // Debug-mode drive buttons (hold to drive). They send through the USB link, see DebugDrive / UsbControlLink.setLocalCommand.
+    private var testMode = false          // USB link running without a stream
+    private var heldSteer = 0
+    private var heldThrottle = 0
+    private var armedLocal = false
+    private var lightsLocal = false
+    private var localUntilMs = 0L         // keep sending a moment after Disarm, so the board really sees ARM=0
+    private var telemetry: TelemetrySource? = null
+    private lateinit var status: TextView
+    private lateinit var stats: TextView
+    private lateinit var preview: SurfaceViewRenderer
+
+    private var signaling: SignalingClient? = null
+    private var streamer: WebRtcStreamer? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var running = false
+
+    // Debug overlay: stream stats come from WebRtcStreamer, device stats are sampled here once a second.
+    private var streamStats = ""
+    private var room = ""
+    private val ui = Handler(Looper.getMainLooper())
+    private var monitoring = false
+    private var lastFrameNs = 0L
+    private var uiFrames = 0
+    private var uiWorstMs = 0.0
+    private var uiJanky = 0
+    private var lastCpuMs = 0L
+    private var lastWallMs = 0L
+
+    /** Counts main-thread vsync gaps: >25 ms between frames means the UI thread stalled. */
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (lastFrameNs != 0L) {
+                val ms = (frameTimeNanos - lastFrameNs) / 1e6
+                uiFrames++
+                if (ms > uiWorstMs) uiWorstMs = ms
+                if (ms > 25.0) uiJanky++
+            }
+            lastFrameNs = frameTimeNanos
+            if (monitoring) Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private val deviceTick = object : Runnable {
+        override fun run() {
+            if (!monitoring) return
+            renderDebug()
+            control?.let { streamer?.sendControlText(it.browserStatus()) }
+            ui.postDelayed(this, 1000)
+        }
+    }
+
+    /** 20 Hz while debug mode is on: the drive buttons' command goes to the USB link while a button, Arm or Lights is active. */
+    private val driveTick = object : Runnable {
+        override fun run() {
+            if (!debugSwitch.isChecked) return
+            val link = control
+            if (link != null) {
+                if (!link.isConnected() && armedLocal) { armedLocal = false; refreshDriveButtons() }  // a replug needs a deliberate re-arm
+                val now = SystemClock.elapsedRealtime()
+                val active = armedLocal || lightsLocal || heldSteer != 0 || heldThrottle != 0 || now < localUntilMs
+                if (active) {
+                    val pct = DebugDrive.THROTTLE_CHOICES[throttleSpinner.selectedItemPosition.coerceIn(0, DebugDrive.THROTTLE_CHOICES.size - 1)]
+                    link.setLocalCommand(DebugDrive.command(heldSteer, heldThrottle, armedLocal, lightsLocal, pct))
+                }
+            }
+            ui.postDelayed(this, 50)
+        }
+    }
+
+    // Camera is required; location is optional (without it the cockpit gets accelerometer data only).
+    private val permissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            if (result[Manifest.permission.CAMERA] == true ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            ) startStreaming() else setStatus("Camera permission denied")
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        buildUi()
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 24)
+        }
+
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        urlInput = EditText(this).apply {
+            hint = "wss://game.malpy.de/?room=car1&token=..."
+            setSingleLine()
+            setText(getPreferences(Context.MODE_PRIVATE).getString(PREF_URL, DEFAULT_URL))
+        }
+        toggle = Button(this).apply {
+            text = "Start"
+            setOnClickListener { if (running) stopStreaming() else requestAndStart() }
+        }
+        row.addView(urlInput, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        row.addView(toggle, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        root.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val prefs = getPreferences(Context.MODE_PRIVATE)
+        previewSwitch = SwitchCompat(this).apply {
+            text = "Preview (off saves GPU/heat)"
+            isChecked = prefs.getBoolean(PREF_PREVIEW, true)
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean(PREF_PREVIEW, on).apply()
+                applyPreviewVisibility(on)
+                streamer?.setPreviewEnabled(on)
+                renderDebug()
+            }
+        }
+
+        // Camera acquisition method. First entry (baseline = libwebrtc Camera2) is the default; applies on next Start.
+        val modes = CameraMode.values()
+        val savedMode = if (prefs.contains(PREF_CAMERA_MODE)) prefs.getInt(PREF_CAMERA_MODE, 0)
+        else if (prefs.getBoolean(PREF_EXPERIMENTAL_OLD, false)) CameraMode.LOW_LATENCY.ordinal else 0
+        cameraSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, modes.map { it.label })
+            setSelection(savedMode.coerceIn(0, modes.size - 1))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                    prefs.edit().putInt(PREF_CAMERA_MODE, pos).apply()
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        }
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        modeRow.addView(TextView(this).apply { text = "Camera: " })
+        modeRow.addView(cameraSpinner, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        root.addView(modeRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        // Remote control of an RC car through a USB serial board (default off; changes the SDP, so not in baseline).
+        fun optionSwitch(label: String, key: String): SwitchCompat = SwitchCompat(this).apply {
+            text = label
+            isChecked = prefs.getBoolean(key, false)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(key, on).apply() }
+        }
+        controlSwitch = optionSwitch("Remote control (USB)", PREF_CONTROL)
+        // Cockpit extras. All default off and apply on the next Start; each adds something to the connection
+        // (data channel / second video track), so the baseline negotiation is unchanged while they are off.
+        telemetrySwitch = optionSwitch("Sensors (accel + GPS)", PREF_TELEMETRY)
+        rearSwitch = optionSwitch("Rear-view camera", PREF_REAR)
+
+        fun pair(a: View, b: View) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(a, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        root.addView(pair(previewSwitch, telemetrySwitch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(pair(controlSwitch, rearSwitch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        status = TextView(this).apply { text = "Idle" }
+        root.addView(status)
+
+        stats = TextView(this).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextIsSelectable(false)
+        }
+        val statsScroll = ScrollView(this).apply { addView(stats) }
+        preview = SurfaceViewRenderer(this)
+
+        // Debug info on the left, camera preview on the right (preview is removed when switched off).
+        val content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        content.addView(statsScroll, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        content.addView(preview, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        root.addView(content, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        applyPreviewVisibility(previewSwitch.isChecked)
+
+        // Two tabs: the stream settings as before, and a separate page for everything about the USB link to the board.
+        usbPage = buildUsbPage(prefs)
+        fun tabButton(label: String, usb: Boolean) = Button(this).apply {
+            text = label
+            setOnClickListener { showTab(usb) }
+        }
+        tabStream = tabButton("Stream", false)
+        tabUsb = tabButton("USB debug", true)
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(tabStream, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(tabUsb, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        streamPage = root
+        val frame = FrameLayout(this).apply {
+            addView(streamPage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(usbPage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tabBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(frame, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        }
+        setContentView(outer)
+        showTab(false)
+        onDebugChanged(debugSwitch.isChecked)
+        renderDebug()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun showTab(usb: Boolean) {
+        streamPage.visibility = if (usb) View.GONE else View.VISIBLE
+        usbPage.visibility = if (usb) View.VISIBLE else View.GONE
+        tabStream.alpha = if (usb) 0.5f else 1f
+        tabUsb.alpha = if (usb) 1f else 0.5f
+        // A button that is held while the page disappears would never see its "up" event.
+        heldSteer = 0; heldThrottle = 0
+        ui.removeCallbacks(usbTick)
+        if (usb) ui.post(usbTick)
+    }
+
+    // ---- debug mode: USB test and drive buttons ----
+
+    /** A button that acts while it is held (touch down / up), like a stick: let go and the command is gone. */
+    private fun holdButton(label: String, onDown: () -> Unit, onUp: () -> Unit) = Button(this).apply {
+        text = label
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true; onDown() }
+                MotionEvent.ACTION_UP -> { v.isPressed = false; onUp(); v.performClick() }
+                MotionEvent.ACTION_CANCEL -> { v.isPressed = false; onUp() }
+            }
+            true
+        }
+    }
+
+    /**
+     * The "USB debug" tab, landscape: controls on the left, the live USB panel on the right.
+     *   Left:  Debug mode switch, USB test / Ask permission, throttle choice, hold-to-drive buttons, Arm / Lights / Disarm.
+     *   Right: link state, command rates, firmware line, arm / disarm round trip, and in debug mode the raw firmware lines.
+     * The drive buttons only work with Debug mode on (and a running USB link: the test below, or the stream with "Remote control (USB)").
+     */
+    private fun buildUsbPage(prefs: android.content.SharedPreferences): LinearLayout {
+        fun weighted(vararg views: View) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            views.forEach { addView(it, LinearLayout.LayoutParams(0, dp(64), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }) }
+        }
+        fun big(b: Button): Button = b.apply { isAllCaps = false; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f) }
+
+        debugSwitch = SwitchCompat(this).apply {
+            text = "Debug mode (raw log, test buttons)"
+            isChecked = prefs.getBoolean(PREF_DEBUG, false)
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean(PREF_DEBUG, on).apply()
+                onDebugChanged(on)
+            }
+        }
+        usbTestButton = big(Button(this).apply {
+            text = "Start USB test"
+            setOnClickListener { if (testMode) stopUsbTest() else startUsbTest() }
+        })
+        val askPermission = big(Button(this).apply {
+            text = "Ask USB permission"
+            setOnClickListener { control?.retryPermission() ?: setStatus("Start the USB test or the stream first") }
+        })
+        throttleSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                DebugDrive.THROTTLE_CHOICES.map { "throttle $it %" })
+            setSelection(1)
+        }
+        armButton = big(Button(this).apply {
+            setOnClickListener {
+                armedLocal = !armedLocal
+                if (!armedLocal) localUntilMs = SystemClock.elapsedRealtime() + 400
+                refreshDriveButtons()
+            }
+        })
+        lightsButton = big(Button(this).apply {
+            setOnClickListener { lightsLocal = !lightsLocal; if (!lightsLocal) localUntilMs = SystemClock.elapsedRealtime() + 400; refreshDriveButtons() }
+        })
+        val disarm = big(Button(this).apply {
+            text = "Disarm"
+            setOnClickListener { resetLocalDrive(); localUntilMs = SystemClock.elapsedRealtime() + 400 }
+        })
+        val left = big(holdButton("◀ Left", { heldSteer = -1 }, { heldSteer = 0 }))
+        val right = big(holdButton("Right ▶", { heldSteer = 1 }, { heldSteer = 0 }))
+        val fwd = big(holdButton("▲ Fwd", { heldThrottle = 1 }, { heldThrottle = 0 }))
+        val rev = big(holdButton("▼ Rev", { heldThrottle = -1 }, { heldThrottle = 0 }))
+        refreshDriveButtons()
+
+        // Everything below the debug switch that needs debug mode (greyed out while it is off).
+        driveGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(throttleSpinner, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(weighted(left, right), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(weighted(fwd, rev), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(weighted(armButton, lightsButton, disarm), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(debugSwitch, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(weighted(usbTestButton, askPermission), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(driveGroup, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+
+        usbText = TextView(this).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            addView(ScrollView(this@MainActivity).apply { addView(controls) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(ScrollView(this@MainActivity).apply { addView(usbText); setPadding(dp(8), 0, 0, 0) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        }
+    }
+
+    private fun setEnabledAll(v: View, on: Boolean) {
+        v.isEnabled = on
+        v.alpha = if (on) 1f else 0.4f
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) setEnabledAll(v.getChildAt(i), on)
+    }
+
+    private fun refreshDriveButtons() {
+        armButton.text = if (armedLocal) "Armed" else "Arm"
+        lightsButton.text = if (lightsLocal) "Lights on" else "Lights"
+    }
+
+    /** All local button state back to neutral / disarmed / lights off. */
+    private fun resetLocalDrive() {
+        heldSteer = 0; heldThrottle = 0; armedLocal = false; lightsLocal = false
+        refreshDriveButtons()
+    }
+
+    private fun onDebugChanged(on: Boolean) {
+        setEnabledAll(driveGroup, on)
+        control?.debug = on
+        ui.removeCallbacks(driveTick)
+        if (on) ui.post(driveTick) else {
+            val wasArmed = armedLocal || lightsLocal
+            resetLocalDrive()
+            if (wasArmed) localUntilMs = SystemClock.elapsedRealtime() + 400
+        }
+        renderUsb()
+        renderDebug()
+    }
+
+    /** Text of the USB debug tab, refreshed 4 times a second while that tab is visible. */
+    private fun renderUsb() {
+        usbText.text = control?.statusText()
+            ?: ("USB link is not running.\n\n" +
+                "\"Start USB test\" runs only the link to the board (no camera, relay or WebRTC): " +
+                "cable, permission, board and the buttons on the bench.\n\n" +
+                "With a stream, switch \"Remote control (USB)\" on in the Stream tab before Start.")
+    }
+
+    private val usbTick = object : Runnable {
+        override fun run() {
+            if (usbPage.visibility != View.VISIBLE) return
+            renderUsb()
+            ui.postDelayed(this, 250)
+        }
+    }
+
+    override fun onPause() {
+        // Leaving the app must never leave a drive command behind: buttons off, a last disarmed frame goes out.
+        if (armedLocal || lightsLocal || heldSteer != 0 || heldThrottle != 0) localUntilMs = SystemClock.elapsedRealtime() + 400
+        resetLocalDrive()
+        super.onPause()
+    }
+
+    /** USB link and debug panel without relay, camera or WebRTC: to check the cable, the permission and the board on the bench. */
+    private fun startUsbTest() {
+        if (running || testMode) return
+        val link = UsbControlLink(this).also { it.debug = debugSwitch.isChecked }
+        control = link
+        link.start()
+        testMode = true
+        usbTestButton.text = "Stop USB test"
+        startMonitoring()
+        setStatus("USB test running (no stream)")
+        renderDebug()
+        renderUsb()
+    }
+
+    private fun stopUsbTest() {
+        if (!testMode) return
+        testMode = false
+        resetLocalDrive()
+        control?.stop(); control = null  // last frame to the board: neutral + disarmed
+        stopMonitoring()
+        usbTestButton.text = "Start USB test"
+        setStatus("USB test stopped")
+        renderDebug()
+        renderUsb()
+    }
+
+    private fun applyPreviewVisibility(on: Boolean) {
+        preview.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
+    // ---- debug overlay ----
+
+    private fun startMonitoring() {
+        if (monitoring) return
+        monitoring = true
+        lastFrameNs = 0L; uiFrames = 0; uiWorstMs = 0.0; uiJanky = 0
+        lastCpuMs = Process.getElapsedCpuTime(); lastWallMs = SystemClock.elapsedRealtime()
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+        ui.postDelayed(deviceTick, 1000)
+    }
+
+    private fun stopMonitoring() {
+        monitoring = false
+        ui.removeCallbacks(deviceTick)
+    }
+
+    private fun deviceStats(): String {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val thermal = if (Build.VERSION.SDK_INT >= 29)
+            THERMAL_NAMES.getOrElse(pm.currentThermalStatus) { "?" } else "n/a"
+        val batt = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val tempC = (batt?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+        val level = batt?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val charging = (batt?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+
+        val cpuNow = Process.getElapsedCpuTime()
+        val wallNow = SystemClock.elapsedRealtime()
+        val cpuPct = if (monitoring && wallNow > lastWallMs)
+            (cpuNow - lastCpuMs) * 100.0 / (wallNow - lastWallMs) else 0.0
+        if (monitoring) { lastCpuMs = cpuNow; lastWallMs = wallNow }
+
+        val rt = Runtime.getRuntime()
+        val heapMb = (rt.totalMemory() - rt.freeMemory()) / 1048576
+        val uiLine = "UI    thread %d fps   worst %.0f ms   janky %d".format(uiFrames, uiWorstMs, uiJanky)
+        if (monitoring) { uiFrames = 0; uiWorstMs = 0.0; uiJanky = 0 }
+
+        return "device thermal %s   batt %.1fC %d%%%s\n".format(
+            thermal, tempC, level, if (charging) " (charging)" else "") +
+            "app   CPU %.0f%% (100%% = 1 of %d cores)   heap %d MB\n".format(
+                cpuPct, rt.availableProcessors(), heapMb) +
+            uiLine + "\n" +
+            "preview %s".format(if (previewSwitch.isChecked) "ON" else "OFF")
+    }
+
+    private fun renderDebug() {
+        val header = if (running) "room ${room.ifEmpty { "-" }}\n" else ""
+        stats.text = header +
+            (if (streamStats.isNotEmpty()) streamStats + "\n" else "") +
+            (control?.let { it.statusText() + "\n" } ?: "") +
+            (telemetry?.let { it.statusText() + "\n" } ?: "") + "\n" +
+            deviceStats()
+    }
+
+    private fun requestAndStart() {
+        fun missing(p: String) = ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED
+        val needed = ArrayList<String>()
+        if (missing(Manifest.permission.CAMERA)) needed.add(Manifest.permission.CAMERA)
+        if (telemetrySwitch.isChecked && missing(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            // Android 12+ wants coarse together with fine.
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (needed.isEmpty()) startStreaming() else permissions.launch(needed.toTypedArray())
+    }
+
+    private fun startStreaming() {
+        val url = urlInput.text.toString().trim()
+        if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
+            setStatus("URL must start with ws:// or wss://")
+            return
+        }
+        getPreferences(Context.MODE_PRIVATE).edit().putString(PREF_URL, url).apply()
+
+        if (testMode) stopUsbTest()  // the stream brings its own USB link
+        usbTestButton.isEnabled = false
+        acquireWifiLock()
+
+        val sig = SignalingClient(object : SignalingClient.Listener {
+            override fun onOpen() {
+                runOnUiThread { setStatus("Connected to signaling, waiting for receiver…") }
+                signaling?.send(JSONObject().put("type", "join").put("role", "sender"))
+            }
+
+            override fun onMessage(msg: JSONObject) {
+                runOnUiThread { handleSignal(msg) }
+            }
+
+            override fun onClosed(reason: String) {
+                runOnUiThread { if (running) { setStatus("Signaling $reason"); stopStreaming() } }
+            }
+        })
+        signaling = sig
+
+        val s = WebRtcStreamer(this, sig, object : WebRtcStreamer.Listener {
+            override fun onState(text: String) { runOnUiThread { setStatus(text) } }
+            override fun onStats(text: String) { streamStats = text } // rendered by deviceTick
+        })
+        streamer = s
+        s.setPreviewEnabled(previewSwitch.isChecked)
+        s.cameraMode = CameraMode.values()[cameraSpinner.selectedItemPosition]
+        cameraSpinner.isEnabled = false // changing the pipeline needs a restart of the stream
+        s.controlEnabled = controlSwitch.isChecked
+        s.telemetryEnabled = telemetrySwitch.isChecked
+        s.rearCameraEnabled = rearSwitch.isChecked
+        controlSwitch.isEnabled = false; telemetrySwitch.isEnabled = false; rearSwitch.isEnabled = false
+        if (s.telemetryEnabled) {
+            // The GPS fix also goes to the relay (signaling connection), so every player's minimap shows all cars.
+            telemetry = TelemetrySource(this, { s.sendTelemetry(it) }, { fix ->
+                signaling?.send(fix.put("type", "position"))
+            }).also { it.start() }
+        }
+        if (s.controlEnabled) {
+            val link = UsbControlLink(this)
+            link.debug = debugSwitch.isChecked
+            control = link
+            s.onControlCommand = { link.setCommand(it) }
+            link.start()
+        }
+        s.initPreview(preview)
+        s.start()
+
+        room = android.net.Uri.parse(url.replaceFirst("ws", "http")).getQueryParameter("room") ?: "default"
+        running = true
+        toggle.text = "Stop"
+        sig.connect(url)
+        startMonitoring()
+    }
+
+    private fun handleSignal(msg: JSONObject) {
+        when (msg.optString("type")) {
+            "joined" -> {
+                msg.optJSONArray("iceServers")?.let { streamer?.setIceServers(it) }
+                room = msg.optString("room", room)
+                setStatus("Joined room ${msg.optString("room")}, waiting for receiver…")
+            }
+            "error" -> { setStatus("Server: ${msg.optString("reason")}"); stopStreaming() }
+            "peer-joined" -> { setStatus("Receiver joined, negotiating…"); streamer?.onPeerJoined() }
+            "peer-left" -> { setStatus("Receiver left, waiting…"); streamer?.onPeerLeft() }
+            "answer" -> streamer?.onAnswer(msg.getString("sdp"))
+            "candidate" -> streamer?.onRemoteCandidate(msg)
+        }
+    }
+
+    private fun stopStreaming() {
+        running = false
+        toggle.text = "Start"
+        signaling?.close(); signaling = null
+        // release() also frees the preview renderer + EGL context, so the next
+        // Start can re-init them cleanly.
+        streamer?.release(); streamer = null
+        resetLocalDrive()
+        control?.stop(); control = null // writes a final neutral/disarmed frame to the board
+        telemetry?.stop(); telemetry = null
+        stopMonitoring()
+        usbTestButton.isEnabled = true
+        cameraSpinner.isEnabled = true
+        controlSwitch.isEnabled = true; telemetrySwitch.isEnabled = true; rearSwitch.isEnabled = true
+        streamStats = ""; room = ""
+        renderDebug()
+        releaseWifiLock()
+        setStatus("Stopped")
+    }
+
+    /** Keeps the Wi-Fi radio out of power-save so packets aren't batched (API 29+). */
+    private fun acquireWifiLock() {
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val mode = if (Build.VERSION.SDK_INT >= 29)
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        wifiLock = wm.createWifiLock(mode, "RemoteStream").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    private fun releaseWifiLock() {
+        wifiLock?.let { if (it.isHeld) it.release() }
+        wifiLock = null
+    }
+
+    private fun setStatus(text: String) { status.text = text }
+
+    override fun onDestroy() {
+        ui.removeCallbacks(driveTick)
+        if (testMode) stopUsbTest()
+        if (running) stopStreaming()
+        super.onDestroy()
+    }
+
+    companion object {
+        // Key bumped from "server_url" so a URL saved by an older build does not hide the new default.
+        private const val PREF_URL = "server_url_v2"
+        // LAN test defaults (streamhost). Replace with the wss://game.malpy.de URL and a real token for the internet.
+        private const val DEFAULT_URL = "ws://192.168.178.170:8080/?room=car1&token=demo1"
+        private const val PREF_PREVIEW = "preview_enabled"
+        private const val PREF_EXPERIMENTAL_OLD = "experimental_camera" // boolean switch of the previous build
+        private const val PREF_CAMERA_MODE = "camera_mode"
+        private const val PREF_CONTROL = "control_enabled"
+        private const val PREF_TELEMETRY = "telemetry_enabled"
+        private const val PREF_REAR = "rear_camera_enabled"
+        private const val PREF_DEBUG = "debug_mode"
+        private val THERMAL_NAMES = listOf("NONE", "LIGHT", "MODERATE", "SEVERE", "CRITICAL", "EMERGENCY", "SHUTDOWN")
+    }
+}

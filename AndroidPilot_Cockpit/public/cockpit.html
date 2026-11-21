@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cockpit</title>
+<style>
+  :root { color-scheme: dark; --panel: rgba(0,0,0,.62); --accent: #8fb8ff; --warn: #ffb86b; --edge: #2a2f36; }
+  html, body { margin: 0; height: 100%; background: #0b0d10; color: #d7dde5;
+    font: 14px/1.4 system-ui, sans-serif; }
+  #wrap { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  video { background: #000; }
+  #v, #mj { max-width: 100%; max-height: 100%; background: #000; }
+  #mj[hidden] { display: none; }
+  .panel { position: absolute; padding: 8px 10px; border-radius: 6px; background: var(--panel);
+    font: 12px/1.5 ui-monospace, monospace; white-space: pre; }
+
+  /* top left: GPS + accelerometer */
+  /* top left column: sensors (g-force) and, below it, the control inputs: same width, same look */
+  #leftcol { position: absolute; top: 8px; left: 8px; display: grid; gap: 8px; min-width: 270px; width: max-content; }
+  #leftcol .panel { position: static; white-space: normal; }
+  /* control inputs: bottom centre, same look and width as the g-force panel */
+  #inputs { left: 50%; bottom: 8px; transform: translateX(-50%); min-width: 270px; width: max-content; white-space: normal; }
+  #instate { white-space: pre; margin-bottom: 4px; font-weight: 700; }
+  .bar.lit i { left: 0; width: 100%; }
+  #gps { margin-bottom: 6px; white-space: pre; }
+  .acc { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; gap: 6px; margin-top: 3px; }
+  .bar { position: relative; height: 10px; background: #1b1f25; border-radius: 3px; overflow: hidden; }
+  .bar::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #5a6370; }
+  .bar i { position: absolute; top: 0; bottom: 0; background: var(--accent); }
+  .bar i.neg { background: var(--warn); }
+  .acc b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  /* top centre: rear-view mirror */
+  #mirror { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: none;
+    border: 2px solid var(--edge); border-radius: 10px; overflow: hidden; background: #000; }
+  #mirror.on { display: block; }
+  #rear { display: block; width: 320px; max-width: 30vw; aspect-ratio: 4 / 3; object-fit: cover; }
+  body.rearflip #rear { transform: scaleX(-1); }
+  #mirror span { position: absolute; left: 6px; bottom: 4px; font: 10px ui-monospace, monospace; color: #9aa4b1; letter-spacing: 1px; }
+
+  /* top right: latency timer (?timer=1 or key T) */
+  #timer { position: absolute; top: 44px; right: 8px; padding: 6px 14px; border-radius: 6px;
+    background: #000; color: #fff; font: 700 56px/1 ui-monospace, monospace;
+    font-variant-numeric: tabular-nums; letter-spacing: 1px; display: none; }
+  body.timer #timer { display: block; }
+
+  /* back to the lobby (bottom centre) and the "car taken" notice */
+  #lobbyLink { top: 8px; right: 8px; color: var(--accent); text-decoration: none; font: 13px system-ui, sans-serif; white-space: normal; z-index: 3; }
+  #lobbyLink:hover { color: #fff; }
+  #taken { display: none; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; font: 15px/1.5 system-ui, sans-serif;
+    white-space: normal; padding: 16px 22px; z-index: 5; }
+  #taken.open { display: block; }
+
+  /* bottom: control status (left), connection stats (right) */
+  #ctl { bottom: 8px; left: 8px; }
+  body:not(.mapoff) #ctl { bottom: 206px; }   /* the minimap (250 x 190) sits in the bottom left corner */
+  #ctl:empty { display: none; }
+  #hud { bottom: 8px; right: 8px; text-align: left; }
+  #status { color: var(--accent); }
+
+  /* instructions popup */
+  #help { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, 92vw);
+    box-sizing: border-box; padding: 18px 22px; border-radius: 12px; background: #14181d; border: 1px solid #333b45;
+    box-shadow: 0 12px 40px rgba(0,0,0,.6); font: 14px/1.5 system-ui, sans-serif; z-index: 10; display: none; }
+  #help.open { display: block; }
+  #help h2 { margin: 0 0 4px; font-size: 20px; }
+  #help h3 { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #9aa4b1; }
+  #help table { border-collapse: collapse; width: 100%; }
+  #help td { padding: 2px 0; vertical-align: top; }
+  #help td:first-child { width: 42%; padding-right: 10px; white-space: nowrap; }
+  kbd { display: inline-block; min-width: 18px; padding: 1px 6px; border: 1px solid #4a525d; border-bottom-width: 2px;
+    border-radius: 4px; background: #1d232a; font: 12px ui-monospace, monospace; text-align: center; }
+  #help .note { margin-top: 12px; color: #9aa4b1; font-size: 13px; }
+  #helpClose { position: absolute; top: 8px; right: 10px; border: 0; background: none; color: #9aa4b1;
+    font-size: 24px; line-height: 1; cursor: pointer; }
+  #helpClose:hover { color: #fff; }
+  #help .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  #help .foot label { color: #9aa4b1; font-size: 13px; }
+  #helpOk { padding: 6px 18px; border: 0; border-radius: 6px; background: var(--accent); color: #0b0d10; font-weight: 600; cursor: pointer; }
+
+  @media (max-width: 760px) { #leftcol { min-width: 230px; } #rear { max-width: 36vw; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <video id="v" autoplay muted playsinline></video>
+  <canvas id="mj" hidden></canvas><!-- picture of a Wi-Fi camera car (ESPPilot): JPEG frames -->
+
+
+  <div id="leftcol">
+  <div id="tele" class="panel">
+    <div id="gps">GPS  no telemetry</div>
+    <div class="acc"><span>lateral</span><div class="bar"><i id="bar-lat"></i></div><b id="val-lat">+0.00 g</b></div>
+    <div class="acc"><span>vertical</span><div class="bar"><i id="bar-vert"></i></div><b id="val-vert">+0.00 g</b></div>
+    <div class="acc"><span>forward</span><div class="bar"><i id="bar-long"></i></div><b id="val-long">+0.00 g</b></div>
+  </div>
+  </div>
+
+  <div id="inputs" class="panel">
+    <div id="instate">disarmed (press Enter)</div>
+    <div class="acc"><span>steering</span><div class="bar"><i id="bar-steer"></i></div><b id="val-steer">0 %</b></div>
+    <div class="acc"><span>throttle</span><div class="bar"><i id="bar-thr"></i></div><b id="val-thr">0 %</b></div>
+    <div class="acc"><span>lights</span><div class="bar" id="bar-lights"><i></i></div><b id="val-lights">OFF</b></div>
+  </div>
+
+  <div id="mirror"><video id="rear" autoplay muted playsinline></video><span>REAR</span></div>
+
+  <div id="minimap"></div>
+  <div id="timer">0.000</div>
+  <a id="lobbyLink" class="panel" href="index.html">&larr; Lobby</a>
+  <div id="taken" class="panel">This car was just taken by another player.<br>Going back to the lobby&hellip;</div>
+  <div id="ctl" class="panel"></div>
+  <div id="hud" class="panel"><span id="status">connecting…</span>
+<span id="stats"></span></div>
+
+  <div id="help" role="dialog" aria-label="Cockpit instructions">
+    <button id="helpClose" aria-label="Close">&times;</button>
+    <h2>Cockpit</h2>
+    <div>Drive the car with the keyboard or a gamepad.</div>
+
+    <h3>Keyboard</h3>
+    <table>
+      <tr><td><kbd>W</kbd> <kbd>&uarr;</kbd></td><td>forward</td></tr>
+      <tr><td><kbd>S</kbd> <kbd>&darr;</kbd></td><td>reverse / brake</td></tr>
+      <tr><td><kbd>A</kbd> <kbd>&larr;</kbd> &nbsp; <kbd>D</kbd> <kbd>&rarr;</kbd></td><td>steer left / right</td></tr>
+      <tr><td><kbd>Enter</kbd></td><td>arm / disarm (the car only moves while armed)</td></tr>
+      <tr><td><kbd>Space</kbd></td><td>STOP: disarm immediately</td></tr>
+      <tr><td><kbd>L</kbd> &nbsp; <kbd>X</kbd></td><td>lights on / off (control must be on)</td></tr>
+      <tr><td><kbd>T</kbd> &nbsp; <kbd>M</kbd> &nbsp; <kbd>H</kbd></td><td>latency timer &nbsp;/&nbsp; minimap &nbsp;/&nbsp; this help</td></tr>
+    </table>
+
+    <h3>Gamepad</h3>
+    <table>
+      <tr><td>left stick &larr; &rarr;</td><td>steer</td></tr>
+      <tr><td>right trigger / left trigger</td><td>forward / reverse</td></tr>
+      <tr><td>button A &nbsp; / &nbsp; B</td><td>arm / disarm &nbsp;/&nbsp; STOP</td></tr>
+      <tr><td>button X</td><td>lights on / off (PlayStation pad: Square; its Cross is A = arm)</td></tr>
+    </table>
+
+    <div class="note">
+      The car only moves while <b>armed</b>: press <kbd>Enter</kbd> (gamepad A) to arm, <kbd>Space</kbd> (B) to stop. Leaving this window or tab disarms.
+      Top left: GPS, accelerometer (g) and your control inputs. Top centre: rear view. Bottom left: map of all cars with a legend
+      (player names are set in the lobby). Bottom right: connection stats.
+      The phone app needs "Remote control", "Sensors" and "Rear-view camera" switched on for those parts.
+    </div>
+    <div class="foot">
+      <label><input type="checkbox" id="helpHide"> Don't show this again</label>
+      <button id="helpOk">Got it</button>
+    </div>
+  </div>
+</div>
+<script src="control.js"></script>
+<script src="telemetry.js"></script>
+<script src="token.js"></script>
+<script src="player.js"></script>
+<script src="startsound.js"></script>
+<script src="minimap.js"></script>
+<script src="mjpeg.js"></script>
+<script src="link.js"></script>
+<script>
+const statusEl = document.getElementById('status');
+const statsEl = document.getElementById('stats');
+const video = document.getElementById('v');
+const rearVideo = document.getElementById('rear');
+const mirror = document.getElementById('mirror');
+
+const params = new URLSearchParams(location.search);
+const token = CockpitToken.current();   // from ?token= (then remembered in a cookie) or from the cookie
+document.getElementById('lobbyLink').href = CockpitToken.url('index.html', {}, token);
+// Rear view from a second sender: ?rear=car1-rear (another phone running the app in that room).
+// Its back camera looks backwards and is not mirrored, so the picture is flipped like a real mirror by default;
+// the phone's own front camera (same phone as the main picture) arrives already mirrored.
+// ?rearflip=1 / ?rearflip=0 overrides.
+const rearRoom = params.get('rear');
+const rearFlipParam = params.get('rearflip');
+if (rearFlipParam !== null ? rearFlipParam !== '0' : !!rearRoom) document.body.classList.add('rearflip');
+
+function setStatus(t) { statusEl.textContent = t; }
+
+// ---- instructions popup (closable; remembered with "don't show again", ?help=1 forces it) ----
+const helpEl = document.getElementById('help');
+const helpHide = document.getElementById('helpHide');
+const HELP_KEY = 'cockpit.help.hidden';
+function helpHidden() { try { return localStorage.getItem(HELP_KEY) === '1'; } catch { return false; } }
+function closeHelp() {
+  helpEl.classList.remove('open');
+  try { if (helpHide.checked) localStorage.setItem(HELP_KEY, '1'); } catch {}
+}
+document.getElementById('helpClose').onclick = closeHelp;
+document.getElementById('helpOk').onclick = closeHelp;
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeHelp();
+  else if (e.key === 'h' || e.key === 'H') helpEl.classList.toggle('open');
+});
+if (params.get('help') || !helpHidden()) helpEl.classList.add('open');
+
+// Per-frame "arrived -> displayed" time (smoothed), from requestVideoFrameCallback metadata.
+let displayMs = 0;
+if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+  const onFrame = (now, md) => {
+    if (md.receiveTime && md.presentationTime) {
+      const d = md.presentationTime - md.receiveTime;
+      if (d >= 0 && d < 1000) displayMs = displayMs ? displayMs * 0.95 + d * 0.05 : d;
+    }
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+}
+
+// Millisecond timer for glass-to-glass latency measurements: seconds.milliseconds since page load,
+// repainted every display frame (resolution = one monitor refresh, ~16.7 ms at 60 Hz).
+// Show with ?timer=1 or toggle with the T key.
+const timerEl = document.getElementById('timer');
+const t0 = performance.now();
+(function tick() {
+  const ms = Math.floor(performance.now() - t0);
+  timerEl.textContent = `${Math.floor(ms / 1000) % 1000}.${String(ms % 1000).padStart(3, '0')}`;
+  requestAnimationFrame(tick);
+})();
+if (params.get('timer')) document.body.classList.add('timer');
+addEventListener('keydown', (e) => { if (e.key === 't' || e.key === 'T') document.body.classList.toggle('timer'); });
+
+// Remote control (gamepad/keyboard -> data channel "control"). Always on; the car only moves while armed (Enter / pad A).
+// ?maxthr=50 limits the throttle to 50 %.
+const maxThrottle = Math.max(0, Math.min(100, parseInt(params.get('maxthr') || '100', 10) || 100));
+const rc = RCControl.createController({
+  hud: document.getElementById('ctl'), maxThrottle });
+
+// Sensors (data channel "telemetry"): accelerometer bars + GPS.
+const tele = CockpitTelemetry.createTelemetry(document.getElementById('tele'));
+
+// Control inputs (same look as the g-force bars): what is being sent to the car right now.
+(function inputsPanel() {
+  const el = (id) => document.getElementById(id);
+  const geo = (pct) => { const f = Math.max(-1, Math.min(1, pct / 100)); const w = Math.abs(f) * 50; return { left: f >= 0 ? 50 : 50 - w, width: w }; };
+  function bar(id, valId, pct) {
+    const g = geo(pct), b = el(id);
+    b.style.left = g.left + '%'; b.style.width = g.width + '%';
+    b.classList.toggle('neg', pct <= -0.5);
+    const r = Math.round(pct);
+    el(valId).textContent = (r >= 0 ? '+' : '−') + Math.abs(r) + ' %';
+  }
+  let shown = { st: 0, th: 0 };
+  // A timer instead of requestAnimationFrame: same smoothness, and it keeps running in a background tab.
+  setInterval(function frame() {
+    const s = rc.state();
+    shown.st += (s.steer - shown.st) * 0.5;      // slight smoothing like the g-force bars
+    shown.th += (s.throttle - shown.th) * 0.5;
+    if (Math.abs(shown.st) < 0.05) shown.st = 0;   // no tiny leftovers ("-0 %")
+    if (Math.abs(shown.th) < 0.05) shown.th = 0;
+    bar('bar-steer', 'val-steer', shown.st);
+    bar('bar-thr', 'val-thr', shown.th);
+    el('bar-lights').classList.toggle('lit', s.lights);
+    el('val-lights').textContent = s.lights ? 'ON' : 'OFF';
+    el('instate').textContent = s.armed ? 'ARMED' : 'disarmed (press Enter)';
+  }, 30);
+})();
+
+// ---- rear-view mirror: shown only once a picture has actually arrived ----
+let rearOwner = null;
+function showMirror(owner, stream) {
+  rearOwner = owner;
+  rearVideo.srcObject = stream;
+  rearVideo.play().catch(() => {});
+  const reveal = () => { if (rearOwner === owner) mirror.classList.add('on'); };
+  if ('requestVideoFrameCallback' in rearVideo) rearVideo.requestVideoFrameCallback(reveal);
+  else rearVideo.onloadeddata = reveal;
+}
+function clearMirror(owner) {
+  if (rearOwner !== owner) return;
+  rearOwner = null;
+  rearVideo.srcObject = null;
+  mirror.classList.remove('on');
+}
+function isRearTrack(e) {
+  return (e.streams[0] && e.streams[0].id === 'rear') || e.track.id === 'rear0';
+}
+
+// ---- main link ----
+let statsTimer = null;
+let prev = { bytes: 0, ts: 0, decodeTime: 0, frames: 0 };
+let rearRoomStatus = '';
+
+// Wi-Fi camera car (ESPPilot): JPEG frames on a canvas instead of the WebRTC video.
+const mjView = Mjpeg.createView(document.getElementById('mj'));
+let mjStatsTimer = null;
+function setKind(kind) {
+  const cam = kind === 'mjpeg';
+  document.getElementById('mj').hidden = !cam;
+  video.hidden = cam;
+  clearInterval(mjStatsTimer);
+  if (cam) {
+    mjStatsTimer = setInterval(() => {
+      const s = mjView.stats();
+      statsEl.textContent = `\nMJPEG  ${s.width}x${s.height} @ ${s.fps.toFixed(0)} fps\n${s.kbps.toFixed(0)} kbps   frame ${s.avgKB.toFixed(0)} KB   dropped ${s.dropped}`;
+    }, 1000);
+  } else {
+    mjView.clear();
+  }
+}
+
+const mainLink = CockpitLink.createLink(params.get('room'), {
+  onKind: setKind,
+  onFrame: (buf) => mjView.push(buf),
+  onStatus: setStatus,
+  onError(reason) {
+    // Someone else was faster (online mode hands out the same free car to whoever connects first):
+    // go back to the lobby, which looks for the next free car.
+    if (reason === 'bad token') CockpitToken.prompt({ missing: !token });
+    if (reason === 'receiver already connected') {
+      const msg = document.getElementById('taken');
+      msg.classList.add('open');
+      if (params.get('from') === 'lobby') {
+        setTimeout(() => { location.href = CockpitToken.url('index.html', { auto: 'online' }, token); }, 1500);
+      }
+    }
+  },
+  onTeardown(link) {
+    clearInterval(statsTimer);
+    rc.detach();
+    tele.detach();
+    video.srcObject = null;
+    clearMirror(link);
+    statsEl.textContent = '';
+  },
+  onDataChannel(ch) {
+    if (ch.label === 'control') rc.attach(ch);
+    else if (ch.label === 'telemetry') tele.attach(ch);   // (a Wi-Fi camera has no telemetry channel)
+  },
+  onTrack(e, link) {
+    const stream = e.streams[0] || new MediaStream([e.track]);
+    if (isRearTrack(e)) { showMirror(link, stream); return; }   // second track from the same phone
+    // Lowest-latency playout: ask the browser to keep the jitter buffer as small as it can.
+    // (Chrome/Edge; harmless no-ops elsewhere.) Trade-off: more visible glitches on lossy links.
+    try { e.receiver.jitterBufferTarget = 0; } catch {}
+    try { e.receiver.playoutDelayHint = 0; } catch {}
+    video.srcObject = stream;
+    video.play().catch(() => {});
+    startStats(link);
+  },
+}, { token, name: () => PlayerName.get(1) });
+
+// ---- optional second sender for the mirror: ?rear=ROOM ----
+if (rearRoom) {
+  CockpitLink.createLink(rearRoom, {
+    onStatus: (t) => { rearRoomStatus = `rear room ${rearRoom}: ${t}`; },
+    onTeardown(link) { clearMirror(link); },
+    onTrack(e, link) { showMirror(link, e.streams[0] || new MediaStream([e.track])); },
+  }, { token });
+}
+
+function startStats(link) {
+  clearInterval(statsTimer);
+  prev = { bytes: 0, ts: 0, decodeTime: 0, frames: 0 };
+  statsTimer = setInterval(async () => {
+    const pc = link.pc;
+    if (!pc) return;
+    const report = await pc.getStats();
+    let line = '';
+    let rttLine = '';
+    const codecs = {};
+    const inbound = [];
+    report.forEach(r => { if (r.type === 'codec') codecs[r.id] = r.mimeType; });
+    report.forEach(r => { if (r.type === 'inbound-rtp' && r.kind === 'video') inbound.push(r); });
+    // With the rear-view track there are two video streams; the main one is the larger picture.
+    inbound.sort((a, b) => (b.frameWidth || 0) - (a.frameWidth || 0));
+    const r = inbound[0];
+    if (r) {
+      const dt = prev.ts ? (r.timestamp - prev.ts) : 0;
+      const kbps = dt ? (r.bytesReceived - prev.bytes) * 8 / dt : 0;
+      const dFrames = r.framesDecoded - prev.frames;
+      const decMs = dFrames > 0 ? (r.totalDecodeTime - prev.decodeTime) / dFrames * 1000 : 0;
+      const jbFrames = r.jitterBufferEmittedCount || 0;
+      const jbMs = jbFrames > 0 ? r.jitterBufferDelay / jbFrames * 1000 : 0;
+      line += `${(codecs[r.codecId] || '').replace('video/', '')}  ${r.frameWidth}x${r.frameHeight} @ ${(r.framesPerSecond || 0).toFixed(0)} fps\n`;
+      line += `${kbps.toFixed(0)} kbps   jitter-buffer ${jbMs.toFixed(0)} ms   decode ${decMs.toFixed(1)} ms\n`;
+      line += `lost ${r.packetsLost}   freezes ${r.freezeCount || 0}\n`;
+      // Chrome-only: average time from the first RTP packet of a frame until it is decoded
+      // (includes the jitter buffer), and the live "frame arrived -> shown on screen" time.
+      const procMs = r.framesDecoded > 0 && r.totalProcessingDelay ? r.totalProcessingDelay / r.framesDecoded * 1000 : 0;
+      line += `first-packet->decoded ${procMs.toFixed(0)} ms   arrived->displayed ${displayMs.toFixed(0)} ms\n`;
+      prev = { bytes: r.bytesReceived, ts: r.timestamp, decodeTime: r.totalDecodeTime, frames: r.framesDecoded };
+    }
+    if (inbound[1]) {
+      const q = inbound[1];
+      line += `rear ${q.frameWidth}x${q.frameHeight} @ ${(q.framesPerSecond || 0).toFixed(0)} fps\n`;
+    }
+    report.forEach(c => {
+      if (c.type === 'candidate-pair' && c.nominated && c.state === 'succeeded') {
+        rttLine = `RTT ${(c.currentRoundTripTime * 1000).toFixed(0)} ms`;
+      }
+    });
+    statsEl.textContent = '\n' + line + rttLine;
+  }, 1000);
+}
+
+// Rear-room status below the stats (separate from the main link's text).
+if (rearRoom) {
+  const rearStatusEl = document.createElement('div');
+  document.getElementById('hud').appendChild(rearStatusEl);
+  setInterval(() => { rearStatusEl.textContent = rearRoomStatus; }, 500);
+}
+
+// Minimap: every car that reports a GPS fix, this one highlighted (key M hides it).
+Minimap.createMinimap({ el: document.getElementById('minimap'), token, mine: () => [params.get('room') || 'default'] });
+
+StartSound.play();   // start fanfare, once
+</script>
+</body>
+</html>

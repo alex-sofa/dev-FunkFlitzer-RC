@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cockpit Splitscreen</title>
+<style>
+  :root { color-scheme: dark; --panel: rgba(0,0,0,.62); --accent: #8fb8ff; }
+  html, body { margin: 0; height: 100%; background: #000; color: #d7dde5; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #grid { display: grid; width: 100vw; height: 100vh; gap: 3px; background: #1b1f25; }
+  .view { position: relative; background: #000; overflow: hidden; min-height: 0; min-width: 0; }
+  .view video, .view canvas { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+  .view canvas[hidden], .view video[hidden] { display: none; }
+  body.cover .view video, body.cover .view canvas { object-fit: cover; }
+  .view.wide { grid-column: 1 / span 2; }
+  .panel { position: absolute; padding: 5px 9px; border-radius: 6px; background: var(--panel); font: 12px/1.5 ui-monospace, monospace; white-space: pre; }
+  .tag { top: 8px; left: 8px; border-left: 4px solid var(--pc); }
+  .tag b { font-size: 14px; }
+  .ctl { bottom: 8px; left: 8px; }
+  body:not(.mapoff) .view.blv .ctl { bottom: 206px; }   /* the view in the bottom left corner makes room for the minimap */
+  .wait { top: 50%; left: 50%; transform: translate(-50%, -50%); font: 15px system-ui, sans-serif; color: #9aa4b1; background: none; text-align: center; white-space: normal; }
+  .view.live .wait { display: none; }
+
+  #lobby { position: absolute; top: 8px; right: 8px; z-index: 4; color: var(--accent); text-decoration: none;
+    padding: 5px 12px; border-radius: 6px; background: var(--panel); font: 13px system-ui, sans-serif; }
+  #lobby:hover { color: #fff; }
+
+  #help { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, 92vw); z-index: 10; display: none;
+    padding: 18px 22px; border-radius: 12px; background: #14181d; border: 1px solid #333b45; box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+  #help.open { display: block; }
+  #help h2 { margin: 0 0 6px; font-size: 20px; }
+  #help table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+  #help td { padding: 3px 0; vertical-align: top; }
+  #help td:first-child { width: 36%; padding-right: 10px; white-space: nowrap; }
+  #help .note { margin-top: 10px; color: #9aa4b1; font-size: 13px; }
+  .names { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+  .names label { display: flex; align-items: center; gap: 6px; font: 13px ui-monospace, monospace; }
+  .names input { width: 6.5ch; padding: 3px 6px; background: #0b0e12; border: 1px solid #4a525d; border-radius: 4px; color: #fff;
+    font: 700 13px ui-monospace, monospace; text-transform: uppercase; }
+  #helpClose { position: absolute; top: 8px; right: 10px; border: 0; background: none; color: #9aa4b1; font-size: 24px; line-height: 1; cursor: pointer; }
+  #helpOk { display: block; margin: 14px 0 0 auto; padding: 6px 18px; border: 0; border-radius: 6px; background: var(--accent); color: #0b0d10; font-weight: 600; cursor: pointer; }
+  kbd { display: inline-block; min-width: 18px; padding: 1px 6px; border: 1px solid #4a525d; border-bottom-width: 2px; border-radius: 4px;
+    background: #1d232a; font: 12px ui-monospace, monospace; text-align: center; }
+</style>
+</head>
+<body>
+<div id="grid"></div>
+<div id="minimap"></div>
+<a id="lobby" href="index.html">&larr; Lobby</a>
+
+<div id="help" role="dialog" aria-label="Splitscreen instructions">
+  <button id="helpClose" aria-label="Close">&times;</button>
+  <h2>Splitscreen</h2>
+  <div>One car per player. Every player arms their own car first.</div>
+  <table>
+    <tr><td>Player 1</td><td>gamepad 1, or the keyboard: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows, <kbd>Enter</kbd> arm, <kbd>Space</kbd> stop</td></tr>
+    <tr><td>Players 2-4</td><td>their own gamepad (press any button once so the browser sees it)</td></tr>
+    <tr><td>Gamepad</td><td>left stick steer, right / left trigger forward / reverse, <b>A</b> arm / disarm, <b>B</b> stop</td></tr>
+    <tr><td>Keys</td><td><kbd>F</kbd> fill / fit the pictures, <kbd>H</kbd> this help</td></tr>
+  </table>
+  <div class="note">Leaving the window or tab disarms every car. The Lobby button gives the cars back.</div>
+  <h3 style="margin:14px 0 4px;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#9aa4b8">Player names (5 characters)</h3>
+  <div class="names" id="nameRows"></div>
+  <button id="helpOk">Got it</button>
+</div>
+
+<script src="token.js"></script>
+<script src="player.js"></script>
+<script src="mjpeg.js"></script>
+<script src="startsound.js"></script>
+<script src="minimap.js"></script>
+<script src="lobbylogic.js"></script>
+<script src="control.js"></script>
+<script src="link.js"></script>
+<script>
+const params = new URLSearchParams(location.search);
+const token = CockpitToken.current();   // from ?token= (then remembered in a cookie) or from the cookie
+document.getElementById('lobby').href = CockpitToken.url('index.html', {}, token);
+
+let rooms = (params.get('rooms') || 'car1,car2').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 4);
+while (rooms.length < 2) rooms.push('car' + (rooms.length + 1));
+
+const layout = LobbyLogic.splitLayout(rooms.length);
+const grid = document.getElementById('grid');
+grid.style.gridTemplateColumns = `repeat(${layout.cols}, 1fr)`;
+grid.style.gridTemplateRows = `repeat(${layout.rows}, 1fr)`;
+
+const COLORS = ['#8fb8ff', '#ffb86b', '#6fd08c', '#d49bff'];   // also named P1..P4 on the tag, never colour only
+
+function makeView(room, i) {
+  const view = document.createElement('div');
+  view.className = 'view' + (layout.wide === i ? ' wide' : '');
+  view.style.setProperty('--pc', COLORS[i]);
+  if (i === (rooms.length === 2 ? 0 : 2)) view.classList.add('blv');   // the view in the bottom left corner
+  view.innerHTML = '<video muted autoplay playsinline></video><canvas hidden></canvas>' +
+    '<div class="panel tag"></div><div class="panel ctl"></div><div class="panel wait"></div>';
+  grid.appendChild(view);
+  const video = view.querySelector('video');
+  const canvas = view.querySelector('canvas');
+  const mj = Mjpeg.createView(canvas);          // used when the car is a Wi-Fi camera (ESPPilot)
+  const tag = view.querySelector('.tag');
+  const ctl = view.querySelector('.ctl');
+  const wait = view.querySelector('.wait');
+  let state = 'connecting…';
+  const nameOf = () => PlayerName.get(i + 1);   // slot 1 = the name entered in the lobby
+  const showTag = () => { tag.innerHTML = ''; const b = document.createElement('b'); b.textContent = `P${i + 1}`;
+    tag.append(b, `${nameOf() ? '  ' + nameOf() : ''}  · ${room}\n${state}`); };
+  const setState = (t) => { state = t; wait.textContent = t; showTag(); };
+  setState('connecting…');
+
+  // Player 1 also gets the keyboard; every player reads their own gamepad slot.
+  const rc = RCControl.createController({ hud: ctl, enabled: true, maxThrottle: 100, keyboard: i === 0, padIndex: i, compact: true });
+
+  const link = CockpitLink.createLink(room, {
+    onStatus: setState,
+    onError(reason) {
+      if (reason === 'bad token') CockpitToken.prompt({ missing: !token });
+      if (reason === 'receiver already connected') setState('this car is already taken, retrying…');
+    },
+    onTeardown() { rc.detach(); video.srcObject = null; view.classList.remove('live'); mj.clear(); },
+    onKind(kind) { canvas.hidden = kind !== 'mjpeg'; video.hidden = kind === 'mjpeg'; },
+    onFrame(buf) { mj.push(buf); view.classList.add('live'); },
+    onDataChannel(ch) { if (ch.label === 'control') rc.attach(ch); },
+    onTrack(e) {
+      try { e.receiver.jitterBufferTarget = 0; } catch {}
+      try { e.receiver.playoutDelayHint = 0; } catch {}
+      video.srcObject = e.streams[0] || new MediaStream([e.track]);
+      video.play().catch(() => {});
+      view.classList.add('live');
+    },
+  }, { token, name: nameOf });
+  return { link, showTag };
+}
+const views = rooms.map(makeView);
+
+// player names: one field per player; the relay learns the change and the legend of the minimap shows it
+const nameRows = document.getElementById('nameRows');
+views.forEach((v, i) => {
+  const label = document.createElement('label');
+  label.append(`P${i + 1}`);
+  const input = document.createElement('input');
+  input.maxLength = 5; input.autocomplete = 'off'; input.spellcheck = false; input.placeholder = 'NAME';
+  input.setAttribute('aria-label', `Name of player ${i + 1}, 5 characters at most`);
+  input.value = PlayerName.get(i + 1);
+  input.addEventListener('input', () => {
+    const c = PlayerName.clean(input.value);
+    if (c !== input.value) input.value = c;
+    PlayerName.set(i + 1, c);
+    v.showTag();
+    v.link.setName();
+  });
+  // typing a name must not drive the cars: the keyboard controller listens on the window
+  input.addEventListener('keydown', (e) => e.stopPropagation());
+  label.appendChild(input);
+  nameRows.appendChild(label);
+});
+
+// ---- help popup and keys ----
+const help = document.getElementById('help');
+const closeHelp = () => help.classList.remove('open');
+document.getElementById('helpClose').onclick = closeHelp;
+document.getElementById('helpOk').onclick = closeHelp;
+help.classList.add('open');
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeHelp();
+  else if (e.key === 'h' || e.key === 'H') help.classList.toggle('open');
+  else if (e.key === 'f' || e.key === 'F') document.body.classList.toggle('cover');
+});
+
+// Minimap: every car with a GPS fix, the players' cars highlighted (key M hides it).
+Minimap.createMinimap({ el: document.getElementById('minimap'), token, mine: () => rooms });
+
+StartSound.play();   // start fanfare, once
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "androidpilot-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AndroidPilot relay: WebSocket signaling (rooms, TURN credentials, positions, player names) and static server for the browser frontend",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js && node test-mjpeg.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

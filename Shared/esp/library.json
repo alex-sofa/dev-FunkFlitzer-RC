@@ -1,0 +1,7 @@
+{
+  "name": "AndroidPilotShared",
+  "version": "1.0.0",
+  "description": "Code shared by the two ESP projects (AndroidPilot_Bridge and ESPPilot): control frame parser, Wi-Fi web updater",
+  "frameworks": "arduino",
+  "platforms": ["espressif8266", "espressif32"]
+}

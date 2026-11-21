@@ -1,0 +1,8 @@
+# Reference vectors of the control frame (see PROTOCOL.md): seq steer throttle flags : the 6 bytes in hex
+# Read by AndroidPilot_Cockpit/test/test-control.js, AndroidPilot_Phone ControlFrameTest.kt and check_vectors.py.
+# Computed independently with check_vectors.py (plain Python CRC-8, polynomial 0x07).
+0 0 0 0 : a5 00 00 00 00 1e
+1 0 0 1 : a5 01 00 00 01 0f
+7 -100 100 1 : a5 07 9c 64 01 89
+255 100 -100 1 : a5 ff 64 9c 01 bb
+42 -1 1 0 : a5 2a ff 01 00 72

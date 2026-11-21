@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cockpit Lounge: design B "City Map"</title>
+<style>
+  :root { color-scheme: dark; --bg: #050912; --cyan: #21e6ff; --blue: #1a6dff; --amber: #ffa800; --good: #4cff9a; --bad: #ff5a5a; --grey: #5d6a86;
+    --chrome: linear-gradient(#fff 0%, #dbe6f5 45%, #8796b0 55%, #eaf1fb 100%); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: #e6eefc; overflow: hidden;
+    font-family: Bahnschrift, "Arial Narrow", "Segoe UI", system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; }
+
+  /* ---------- map ---------- */
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .shade { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 45%, transparent 35%, rgba(0,0,0,.7) 100%),
+                linear-gradient(rgba(5,9,18,.85) 0, transparent 22%, transparent 62%, rgba(5,9,18,.92) 100%); }
+  .scan { position: absolute; inset: 0; pointer-events: none; opacity: .12;
+    background: repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 3px); }
+  .sweep { position: absolute; left: 50%; top: 70%; width: 1400px; height: 1400px; margin: -700px 0 0 -700px; border-radius: 50%; pointer-events: none;
+    background: conic-gradient(from 0deg, rgba(33,230,255,.20), rgba(33,230,255,0) 18%, transparent 100%); animation: spin 5s linear infinite; mix-blend-mode: screen; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- top HUD ---------- */
+  .top { position: absolute; top: 22px; left: 36px; right: 36px; display: flex; align-items: center; gap: 28px; }
+  .logo { font-size: 38px; font-weight: 900; font-style: italic; letter-spacing: .05em; background: var(--chrome); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 10px rgba(33,230,255,.6)); }
+  .logo span { color: var(--amber); -webkit-text-fill-color: var(--amber); font-size: 15px; letter-spacing: .4em; margin-left: 8px; filter: none; }
+  .tabs { display: flex; margin-left: 12px; }
+  .tab { padding: 9px 26px; font-size: 15px; font-weight: 800; font-style: italic; background: rgba(8,18,40,.85); border: 1px solid rgba(33,230,255,.35); margin-right: -10px;
+    clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); color: #9db3d8; }
+  .tab.on { background: var(--amber); color: #1a0f00; border-color: var(--amber); z-index: 1; }
+  .radio { margin-left: auto; display: flex; align-items: center; gap: 12px; padding: 7px 16px 7px 8px; background: rgba(8,18,40,.88); border: 1px solid rgba(33,230,255,.35);
+    clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%); width: 400px; }
+  .radio button { width: 34px; height: 34px; flex: none; border-radius: 50%; border: 2px solid var(--cyan); background: #04202a; color: var(--cyan); font-size: 12px; }
+  .radio .meta { min-width: 0; flex: 1; }
+  .radio .np { font-size: 9px; letter-spacing: .3em; color: var(--cyan); }
+  .ticker { overflow: hidden; white-space: nowrap; font-size: 14px; font-weight: 800; font-style: italic; }
+  .ticker span { display: inline-block; padding-left: 100%; animation: tick 12s linear infinite; }
+  @keyframes tick { to { transform: translateX(-100%); } }
+  .eq { display: flex; align-items: flex-end; gap: 2px; height: 22px; }
+  .eq i { width: 4px; background: var(--cyan); animation: eq .8s ease-in-out infinite; }
+  .eq i:nth-child(2n) { animation-duration: .6s; } .eq i:nth-child(3n) { animation-duration: 1s; } .eq i:nth-child(4n) { animation-delay: .25s; }
+  @keyframes eq { 0%, 100% { height: 20%; } 50% { height: 100%; } }
+
+  /* ---------- pins ---------- */
+  .pin { position: absolute; transform: translate(-50%, -100%); text-align: center; }
+  .pin .ring { position: relative; width: 54px; height: 54px; margin: 0 auto; border-radius: 50%; border: 3px solid var(--c); background: rgba(5,12,28,.85);
+    display: grid; place-items: center; font: 900 18px/1 inherit; font-style: italic; box-shadow: 0 0 22px var(--c); }
+  .pin.free .ring::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--c); animation: ping 1.8s ease-out infinite; }
+  @keyframes ping { to { transform: scale(2.1); opacity: 0; } }
+  .pin .stem { width: 2px; height: 16px; margin: 0 auto; background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .pin .plate { margin-top: 4px; padding: 4px 12px; font-size: 12px; font-weight: 800; background: rgba(5,12,28,.9); border-left: 4px solid var(--c); white-space: nowrap;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+  .pin .plate small { display: block; font-size: 10px; color: #9db3d8; font-weight: 600; }
+  .pin.free { --c: var(--good); } .pin.used { --c: var(--bad); } .pin.off { --c: var(--grey); } .pin.off .ring { box-shadow: none; }
+  .pin.next .ring { --c: var(--amber); border-width: 4px; width: 64px; height: 64px; }
+  .pin.next .plate { --c: var(--amber); }
+  .you { position: absolute; left: 50%; top: 70%; transform: translate(-50%, -50%); width: 22px; height: 22px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 0 6px rgba(33,230,255,.25), 0 0 26px var(--cyan); }
+  .you::after { content: "YOU"; position: absolute; left: 50%; top: 30px; transform: translateX(-50%); font-size: 11px; font-weight: 800; color: var(--cyan); letter-spacing: .3em; }
+  #route path { stroke-dasharray: 14 10; animation: dash 1s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -24; } }
+
+  /* ---------- event cards (bottom) ---------- */
+  .cards { position: absolute; left: 36px; right: 36px; bottom: 28px; display: flex; gap: 16px; align-items: stretch; }
+  .card { position: relative; padding: 16px 30px 16px 26px; background: rgba(6,14,32,.9); border-left: 6px solid var(--blue);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 0 100%); min-width: 300px; }
+  .card h2 { margin: 0; font-size: 30px; font-style: italic; font-weight: 900; }
+  .card p { margin: 2px 0 10px; font-size: 12px; color: #9db3d8; }
+  .card.main { flex: 1.4; background: linear-gradient(90deg, rgba(255,168,0,.95), rgba(255,110,0,.92)); color: #170c00; border-left-color: #fff; box-shadow: 0 0 40px rgba(255,168,0,.35); }
+  .card.main p { color: #4a2a00; }
+  .go { display: inline-block; padding: 7px 26px; font-size: 15px; font-weight: 900; font-style: italic; background: #170c00; color: var(--amber);
+    clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+  .card.split .go { background: var(--cyan); color: #00222a; }
+  .row { display: flex; align-items: center; gap: 14px; }
+  .chips { display: flex; gap: 6px; }
+  .chips i { font-style: italic; font-weight: 800; font-size: 13px; padding: 4px 12px; border: 1px solid rgba(255,255,255,.35); clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+  .chips i.on { background: #fff; color: #111; }
+  .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; width: 54px; height: 38px; margin-left: auto; }
+  .layout b { background: rgba(33,230,255,.35); border: 1px solid var(--cyan); }
+  .layout b:nth-child(3) { grid-column: 1 / span 2; }
+  .card.info { min-width: 190px; flex: none; }
+  .card.info h2 { font-size: 22px; }
+  .label { position: absolute; right: 14px; bottom: 6px; font-size: 10px; color: #5d6a86; letter-spacing: .2em; }
+</style>
+</head>
+<body>
+<svg id="map" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="base" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#07101f"/><stop offset="1" stop-color="#050a15"/></linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#base)"/>
+  <g id="blocks"></g>
+  <g id="streets" filter="url(#glow)"></g>
+  <g id="route" filter="url(#glow)"><path d="M640 504 C 640 450, 600 430, 650 380 S 760 300, 792 232" fill="none" stroke="#ffa800" stroke-width="4" stroke-linecap="round"/></g>
+</svg>
+<div class="sweep"></div>
+<div class="shade"></div>
+<div class="scan"></div>
+
+<div class="top">
+  <div class="logo">COCKPIT<span>LOUNGE</span></div>
+  <div class="tabs"><div class="tab on">ONLINE</div><div class="tab">SPLITSCREEN</div><div class="tab">GARAGE</div></div>
+  <div class="radio"><button aria-label="Pause">&#10074;&#10074;</button>
+    <div class="meta"><div class="np">NOW PLAYING</div><div class="ticker"><span>Riders On The Storm (Fredwreck Remix) &nbsp;&bull;&nbsp; Riders On The Storm (Fredwreck Remix)</span></div></div>
+    <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+</div>
+
+<!-- cars as map pins; positions are just decoration -->
+<div class="pin free next" style="left:62%; top:34%"><div class="ring">1</div><div class="stem"></div><div class="plate">CAR 1 &middot; FREE<small>next free car &middot; rear cam</small></div></div>
+<div class="pin used" style="left:30%; top:42%"><div class="ring">2</div><div class="stem"></div><div class="plate">CAR 2 &middot; IN USE<small>driver is racing</small></div></div>
+<div class="pin free" style="left:80%; top:56%"><div class="ring">3</div><div class="stem"></div><div class="plate">CAR 3 &middot; FREE<small>no rear cam</small></div></div>
+<div class="pin off" style="left:15%; top:68%"><div class="ring">4</div><div class="stem"></div><div class="plate">CAR 4 &middot; OFFLINE<small>no phone connected</small></div></div>
+<div class="you"></div>
+
+<div class="cards">
+  <div class="card main">
+    <h2>ONLINE</h2><p>Drive the next free car &middot; full screen &middot; 2 free</p>
+    <span class="go">DRIVE CAR 1</span>
+  </div>
+  <div class="card split">
+    <h2>SPLITSCREEN</h2><p>Several players, one screen</p>
+    <div class="row"><div class="chips"><i class="on">2P</i><i>3P</i><i>4P</i></div><span class="go">START</span><div class="layout" aria-hidden="true"><b></b><b></b><b></b></div></div>
+  </div>
+  <div class="card info"><h2>2 PADS</h2><p>Press a button on every gamepad</p></div>
+</div>
+<div class="label">DESIGN B &middot; CITY MAP</div>
+
+<script>
+// Decorative night-city street map (seeded, so it always looks the same).
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+const blocks = document.getElementById('blocks'), streets = document.getElementById('streets');
+const xs = [], ys = [];
+for (let x = -40; x < 1320; x += 70 + rnd() * 70) xs.push(x);
+for (let y = -40; y < 760; y += 60 + rnd() * 60) ys.push(y);
+for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+  const lit = rnd();
+  el('rect', { x: xs[i] + 6, y: ys[j] + 6, width: xs[i + 1] - xs[i] - 12, height: ys[j + 1] - ys[j] - 12,
+    fill: lit > .86 ? '#12304f' : lit > .6 ? '#0c1d38' : '#08142a', opacity: .9 }, blocks);
+}
+xs.forEach((x) => el('line', { x1: x, y1: -10, x2: x, y2: 730, stroke: '#1a6dff', 'stroke-width': .9, opacity: .45 }, streets));
+ys.forEach((y) => el('line', { x1: -10, y1: y, x2: 1290, y2: y, stroke: '#1a6dff', 'stroke-width': .9, opacity: .45 }, streets));
+// two glowing avenues
+el('path', { d: 'M-20 560 C 300 480, 520 420, 760 380 S 1160 250, 1300 120', fill: 'none', stroke: '#21e6ff', 'stroke-width': 3.2, opacity: .85 }, streets);
+el('path', { d: 'M180 -10 C 260 200, 420 360, 560 520 S 700 700, 780 740', fill: 'none', stroke: '#21e6ff', 'stroke-width': 2.4, opacity: .6 }, streets);
+el('path', { d: 'M1000 -10 C 960 160, 900 300, 940 430 S 1100 600, 1290 650', fill: 'none', stroke: '#ff2d95', 'stroke-width': 2, opacity: .55 }, streets);
+</script>
+</body>
+</html>

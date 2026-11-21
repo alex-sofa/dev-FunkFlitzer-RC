@@ -1,10 +1,20 @@
+# --- Android / Gradle (AndroidPilot_Phone) ---
 .gradle/
 build/
 local.properties
 .idea/
 *.iml
-server/node_modules/
+.kotlin/
 
-# built APKs (baseline copy is kept locally, see BASELINE.md)
+# built APKs (the baseline copy is kept locally in AndroidPilot_Phone/baseline, see AndroidPilot_Phone/BASELINE.md)
 *.apk
-baseline/*.apk
+
+# --- Relay (Node) ---
+node_modules/
+
+# --- ESP firmware (AndroidPilot_Bridge) ---
+.pio/
+# Wi-Fi name / password and OTA password of the controller: never commit
+**/src/secrets.h
+
+ESPPilot/firmware/

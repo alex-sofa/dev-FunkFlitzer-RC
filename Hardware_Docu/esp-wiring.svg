@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 810" width="960" height="810" font-family="Segoe UI, Arial, sans-serif" font-size="14">
+  <rect width="960" height="810" fill="#ffffff"/>
+  <text x="30" y="34" font-size="20" font-weight="bold" fill="#1b1f24">AndroidPilot: Wemos D1 mini and the custom header board</text>
+
+  <!-- phone chain -->
+  <rect x="30" y="52" width="150" height="46" rx="8" fill="#eef2f7" stroke="#667085"/>
+  <text x="105" y="73" text-anchor="middle" fill="#1b1f24">Phone</text>
+  <text x="105" y="90" text-anchor="middle" fill="#667085" font-size="12">USB-C, host + 5 V</text>
+  <rect x="215" y="52" width="150" height="46" rx="8" fill="#eef2f7" stroke="#667085"/>
+  <text x="290" y="73" text-anchor="middle" fill="#1b1f24">USB-C OTG adapter</text>
+  <text x="290" y="90" text-anchor="middle" fill="#667085" font-size="12">USB-C plug, USB-A socket</text>
+  <rect x="400" y="52" width="190" height="46" rx="8" fill="#eef2f7" stroke="#667085"/>
+  <text x="495" y="73" text-anchor="middle" fill="#1b1f24">USB-A to USB-C cable</text>
+  <text x="495" y="90" text-anchor="middle" fill="#667085" font-size="12">the chain that powers the board</text>
+  <path d="M180 75 H215 M365 75 H400" stroke="#667085" stroke-width="2" fill="none"/>
+  <path d="M495 98 V120 H170 V170" stroke="#667085" stroke-width="2" fill="none"/>
+  <path d="M165 163 L170 172 L175 163" stroke="#667085" stroke-width="2" fill="none"/>
+
+  <!-- D1 mini -->
+  <rect x="60" y="170" width="220" height="340" rx="10" fill="#e8f1ff" stroke="#1769e0" stroke-width="2"/>
+  <rect x="130" y="162" width="80" height="22" rx="4" fill="#cfd8e6" stroke="#667085"/>
+  <text x="170" y="178" text-anchor="middle" font-size="12" fill="#1b1f24">USB-C</text>
+  <text x="170" y="200" text-anchor="middle" font-weight="bold" fill="#1b1f24">Wemos D1 mini</text>
+  <text x="170" y="217" text-anchor="middle" fill="#667085" font-size="12">ESP8266, ESP-12F</text>
+  <text x="170" y="410" text-anchor="middle" fill="#c4321c" font-size="13">5V and 3V3 pins:</text>
+  <text x="170" y="428" text-anchor="middle" fill="#c4321c" font-size="13">NOT connected to the car</text>
+  <text x="170" y="470" text-anchor="middle" fill="#667085" font-size="12">D2, D1, G: one header</text>
+  <text x="170" y="487" text-anchor="middle" fill="#667085" font-size="12">D5 (steering): the other header</text>
+  <g font-size="13" fill="#1b1f24">
+    <circle cx="280" cy="240" r="5" fill="#1b1f24"/><text x="262" y="244" text-anchor="end">G  (GND)</text>
+    <circle cx="280" cy="290" r="5" fill="#1769e0"/><text x="262" y="294" text-anchor="end">D5  GPIO14  steering</text>
+    <circle cx="280" cy="320" r="5" fill="#e07b00"/><text x="262" y="324" text-anchor="end">D2  GPIO4  throttle</text>
+    <circle cx="280" cy="350" r="5" fill="#1a7f37"/><text x="262" y="354" text-anchor="end">D1  GPIO5  lights</text>
+  </g>
+
+  <!-- custom header board -->
+  <rect x="450" y="200" width="480" height="200" rx="10" fill="#f4f4f1" stroke="#667085" stroke-width="2"/>
+  <text x="470" y="222" font-weight="bold" fill="#1b1f24">Custom header board</text>
+  <!-- buses -->
+  <path d="M520 270 H880" stroke="#1b1f24" stroke-width="5" fill="none"/>
+  <path d="M520 320 H880" stroke="#c4321c" stroke-width="5" fill="none"/>
+  <text x="893" y="275" font-size="13" font-weight="bold" fill="#1b1f24">&#8722; bus</text>
+  <text x="893" y="325" font-size="13" font-weight="bold" fill="#c4321c">+ bus</text>
+  <g font-size="15" fill="#667085" text-anchor="middle">
+    <text x="498" y="275">&#8722;</text><text x="498" y="325">+</text><text x="498" y="375">S</text>
+  </g>
+  <!-- sockets -->
+  <g fill="#ffffff" stroke="#667085" stroke-width="1.5">
+    <circle cx="560" cy="270" r="8"/><circle cx="660" cy="270" r="8"/><circle cx="760" cy="270" r="8"/><circle cx="860" cy="270" r="8"/>
+    <circle cx="560" cy="320" r="8"/><circle cx="660" cy="320" r="8"/><circle cx="760" cy="320" r="8"/><circle cx="860" cy="320" r="8"/>
+  </g>
+  <circle cx="560" cy="370" r="8" fill="#1769e0"/>
+  <circle cx="660" cy="370" r="8" fill="#e07b00"/>
+  <circle cx="760" cy="370" r="8" fill="#1a7f37"/>
+  <g font-size="14" font-weight="bold" fill="#1b1f24" text-anchor="middle">
+    <text x="560" y="247">CH1</text><text x="660" y="247">CH2</text><text x="760" y="247">CH3</text><text x="860" y="247">FAN</text>
+  </g>
+  <text x="860" y="372" text-anchor="middle" font-size="12" fill="#667085">no S</text>
+
+  <!-- unmodified plugs from the car -->
+  <g font-size="12" text-anchor="middle">
+    <rect x="515" y="132" width="90" height="44" rx="6" fill="#fff7e8" stroke="#e07b00"/>
+    <text x="560" y="150" fill="#1b1f24">servo plug</text><text x="560" y="166" fill="#667085">3-pin, unmodified</text>
+    <rect x="615" y="132" width="90" height="44" rx="6" fill="#fff7e8" stroke="#e07b00"/>
+    <text x="660" y="150" fill="#1b1f24">ESC plug</text><text x="660" y="166" fill="#c4321c">BEC out +5.8 V</text>
+    <rect x="715" y="132" width="90" height="44" rx="6" fill="#fff7e8" stroke="#e07b00"/>
+    <text x="760" y="150" fill="#1b1f24">light bar plug</text><text x="760" y="166" fill="#667085">3-pin (optional)</text>
+    <rect x="815" y="132" width="90" height="44" rx="6" fill="#fff7e8" stroke="#e07b00"/>
+    <text x="860" y="150" fill="#1b1f24">fan plug</text><text x="860" y="166" fill="#667085">2-pin: + and &#8722;</text>
+  </g>
+  <path d="M560 176 V262 M660 176 V262 M760 176 V262 M860 176 V262" stroke="#e07b00" stroke-width="2" stroke-dasharray="5 4" fill="none"/>
+
+  <!-- wires from the D1 mini -->
+  <g fill="none" stroke-width="3" stroke-linejoin="round">
+    <path d="M280 240 H470 V270 H520" stroke="#1b1f24"/>
+    <path d="M280 290 H440 V420 H560 V378" stroke="#1769e0"/>
+    <path d="M280 320 H420 V450 H660 V378" stroke="#e07b00"/>
+    <path d="M280 350 H400 V480 H760 V378" stroke="#1a7f37"/>
+  </g>
+  <g font-size="12" font-weight="bold">
+    <text x="300" y="232" fill="#1b1f24">G to the &#8722; bus</text>
+    <text x="456" y="414" fill="#1769e0">D5 to CH1 S</text>
+    <text x="456" y="444" fill="#e07b00">D2 to CH2 S</text>
+    <text x="456" y="474" fill="#1a7f37">D1 to CH3 S</text>
+  </g>
+
+  <!-- notes -->
+  <g font-size="13" fill="#1b1f24">
+    <text x="30" y="535" font-weight="bold">What the custom board does</text>
+    <text x="30" y="556">&#8226; The servo, ESC, light bar and fan plugs stay unmodified. The board joins all &#8722; pins together and all + pins together</text>
+    <text x="44" y="574">inside (like the R30's header) and brings each S pin to the D1 mini.</text>
+    <text x="30" y="595">&#8226; The ESC plug feeds 5.8 V (its BEC) into the + bus, which powers the servo, light bar and fan. The + bus is NOT connected</text>
+    <text x="44" y="613">to the D1 mini: the D1 mini is powered by the phone.</text>
+    <text x="30" y="634">&#8226; The &#8722; bus is the common ground and also goes to G on the D1 mini. Only 4 wires between the board and the D1 mini:</text>
+    <text x="44" y="652">G, D1, D2, D5. The signals are 3.3 V.</text>
+    <text x="30" y="673">&#8226; The R30 is not fitted any more, so nothing else drives the S pins. Steering and throttle are 1500 us at neutral</text>
+    <text x="44" y="691">(about 100 Hz on the stock receiver, we send 50 Hz).</text>
+    <text x="30" y="712">&#8226; The socket pin order must match the car's plugs (&#8722; / + / S as on the R30's header, from the photo): check with a meter,</text>
+    <text x="44" y="730">the manual warns against reverse insertion.</text>
+    <text x="30" y="751">&#8226; The lights output (D1) is a plain logic level, high = on (polarity not verified). A light bar needs its own driver or an</text>
+    <text x="44" y="769">N-FET. There is no bar on the car yet.</text>
+    <text x="30" y="790">&#8226; Optional: 470 to 1000 uF between the + bus and the &#8722; bus on the board for servo current spikes (not needed by the D1 mini).</text>
+  </g>
+</svg>

@@ -1,0 +1,9 @@
+{
+  "name": "androidpilot-cockpit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AndroidPilot web frontend: lobby, single cockpit and splitscreen (static files in public/, served by the relay)",
+  "scripts": {
+    "test": "node test/run-all.js"
+  }
+}

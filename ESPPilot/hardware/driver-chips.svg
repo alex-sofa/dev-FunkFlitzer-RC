@@ -1,0 +1,228 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1215" width="1000" height="1215" font-family="Segoe UI, Arial, sans-serif">
+<rect x="0" y="0" width="1000" height="1215" rx="0" fill="#ffffff" stroke="#ffffff" stroke-width="0"/>
+<text x="20" y="30" font-size="20" fill="#1b1f24" text-anchor="start" font-weight="bold" >ESPPilot cheap car: the two motor driver chips (top view, pin 1 = dot)</text>
+<text x="20" y="52" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >Pin numbers, names and limits from the datasheets (Chinese originals, translated): Mixic MX08L Rev1.02 (LCSC C5119041), MX1919 Rev1.0.</text>
+<rect x="20" y="64" width="14" height="6" fill="#c4321c"/>
+<text x="40" y="71" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >supply</text>
+<rect x="110" y="64" width="14" height="6" fill="#1769e0"/>
+<text x="130" y="71" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >input</text>
+<rect x="200" y="64" width="14" height="6" fill="#e07b00"/>
+<text x="220" y="71" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >output</text>
+<rect x="290" y="64" width="14" height="6" fill="#1b1f24"/>
+<text x="310" y="71" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >ground</text>
+<text x="20" y="105" font-size="15" fill="#1b1f24" text-anchor="start" font-weight="bold" >MX08L: steering motor (SOP-8, one H-bridge)</text>
+<rect x="180" y="120" width="130" height="210" rx="6" fill="#f4f4f1" stroke="#667085" stroke-width="2"/>
+<circle cx="194" cy="132" r="5" fill="#667085"/>
+<text x="245.0" y="230.0" font-size="15" fill="#1b1f24" text-anchor="middle" font-weight="bold" >MX08L</text>
+<path d="M158 160 L180 160" stroke="#c4321c" stroke-width="3" fill="none"/>
+<text x="188" y="164" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >1</text>
+<text x="152" y="158" font-size="13" fill="#c4321c" text-anchor="end" font-weight="bold" >VCC</text>
+<text x="152" y="173" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >logic supply 2-5 V</text>
+<path d="M158 205 L180 205" stroke="#1769e0" stroke-width="3" fill="none"/>
+<text x="188" y="209" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >2</text>
+<text x="152" y="203" font-size="13" fill="#1769e0" text-anchor="end" font-weight="bold" >INA</text>
+<text x="152" y="218" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >input A, forward</text>
+<path d="M158 250 L180 250" stroke="#1769e0" stroke-width="3" fill="none"/>
+<text x="188" y="254" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >3</text>
+<text x="152" y="248" font-size="13" fill="#1769e0" text-anchor="end" font-weight="bold" >INB</text>
+<text x="152" y="263" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >input B, reverse</text>
+<path d="M158 295 L180 295" stroke="#c4321c" stroke-width="3" fill="none"/>
+<text x="188" y="299" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >4</text>
+<text x="152" y="293" font-size="13" fill="#c4321c" text-anchor="end" font-weight="bold" >VDD</text>
+<text x="152" y="308" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >motor supply 2-8 V</text>
+<path d="M310 160 L332 160" stroke="#e07b00" stroke-width="3" fill="none"/>
+<text x="302" y="164" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >8</text>
+<text x="338" y="158" font-size="13" fill="#e07b00" text-anchor="start" font-weight="bold" >OUTA</text>
+<text x="338" y="173" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >motor, forward out</text>
+<path d="M310 205 L332 205" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<text x="302" y="209" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >7</text>
+<text x="338" y="203" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold" >GND</text>
+<text x="338" y="218" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ground</text>
+<path d="M310 250 L332 250" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<text x="302" y="254" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >6</text>
+<text x="338" y="248" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold" >GND</text>
+<text x="338" y="263" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ground</text>
+<path d="M310 295 L332 295" stroke="#e07b00" stroke-width="3" fill="none"/>
+<text x="302" y="299" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >5</text>
+<text x="338" y="293" font-size="13" fill="#e07b00" text-anchor="start" font-weight="bold" >OUTB</text>
+<text x="338" y="308" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >motor, reverse out</text>
+<text x="520" y="105" font-size="15" fill="#1b1f24" text-anchor="start" font-weight="bold" >MX1919: drive motor (DIP-16, two H-bridges)</text>
+<rect x="690" y="120" width="130" height="390" rx="6" fill="#f4f4f1" stroke="#667085" stroke-width="2"/>
+<circle cx="704" cy="132" r="5" fill="#667085"/>
+<text x="755.0" y="320.0" font-size="15" fill="#1b1f24" text-anchor="middle" font-weight="bold" >MX1919</text>
+<path d="M668 160 L690 160" stroke="#c4321c" stroke-width="3" fill="none"/>
+<text x="698" y="164" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >1</text>
+<text x="662" y="158" font-size="13" fill="#c4321c" text-anchor="end" font-weight="bold" >VCC1</text>
+<text x="662" y="173" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >ch.1 logic supply</text>
+<path d="M668 205 L690 205" stroke="#1769e0" stroke-width="3" fill="none"/>
+<text x="698" y="209" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >2</text>
+<text x="662" y="203" font-size="13" fill="#1769e0" text-anchor="end" font-weight="bold" >INA1</text>
+<text x="662" y="218" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >ch.1 in A, forward</text>
+<path d="M668 250 L690 250" stroke="#1769e0" stroke-width="3" fill="none"/>
+<text x="698" y="254" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >3</text>
+<text x="662" y="248" font-size="13" fill="#1769e0" text-anchor="end" font-weight="bold" >INB1</text>
+<text x="662" y="263" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >ch.1 in B, reverse</text>
+<path d="M668 295 L690 295" stroke="#c4321c" stroke-width="3" fill="none"/>
+<text x="698" y="299" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >4</text>
+<text x="662" y="293" font-size="13" fill="#c4321c" text-anchor="end" font-weight="bold" >VDD1</text>
+<text x="662" y="308" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >ch.1 motor supply</text>
+<path d="M668 340 L690 340" stroke="#c4321c" stroke-width="3" fill="none"/>
+<text x="698" y="344" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >5</text>
+<text x="662" y="338" font-size="13" fill="#c4321c" text-anchor="end" font-weight="bold" >VCC2</text>
+<text x="662" y="353" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >ch.2 logic supply</text>
+<path d="M668 385 L690 385" stroke="#1769e0" stroke-width="3" fill="none"/>
+<text x="698" y="389" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >6</text>
+<text x="662" y="383" font-size="13" fill="#1769e0" text-anchor="end" font-weight="bold" >INA2</text>
+<text x="662" y="398" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >ch.2 in A, forward</text>
+<path d="M668 430 L690 430" stroke="#1769e0" stroke-width="3" fill="none"/>
+<text x="698" y="434" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >7</text>
+<text x="662" y="428" font-size="13" fill="#1769e0" text-anchor="end" font-weight="bold" >INB2</text>
+<text x="662" y="443" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >ch.2 in B, reverse</text>
+<path d="M668 475 L690 475" stroke="#c4321c" stroke-width="3" fill="none"/>
+<text x="698" y="479" font-size="12" fill="#667085" text-anchor="start" font-weight="normal" >8</text>
+<text x="662" y="473" font-size="13" fill="#c4321c" text-anchor="end" font-weight="bold" >VDD2</text>
+<text x="662" y="488" font-size="11" fill="#667085" text-anchor="end" font-weight="normal" >ch.2 motor supply</text>
+<path d="M820 160 L842 160" stroke="#e07b00" stroke-width="3" fill="none"/>
+<text x="812" y="164" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >16</text>
+<text x="848" y="158" font-size="13" fill="#e07b00" text-anchor="start" font-weight="bold" >OUTA1</text>
+<text x="848" y="173" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ch.1 out A</text>
+<path d="M820 205 L842 205" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<text x="812" y="209" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >15</text>
+<text x="848" y="203" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold" >GND</text>
+<text x="848" y="218" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ground</text>
+<path d="M820 250 L842 250" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<text x="812" y="254" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >14</text>
+<text x="848" y="248" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold" >GND</text>
+<text x="848" y="263" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ground</text>
+<path d="M820 295 L842 295" stroke="#e07b00" stroke-width="3" fill="none"/>
+<text x="812" y="299" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >13</text>
+<text x="848" y="293" font-size="13" fill="#e07b00" text-anchor="start" font-weight="bold" >OUTB1</text>
+<text x="848" y="308" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ch.1 out B</text>
+<path d="M820 340 L842 340" stroke="#e07b00" stroke-width="3" fill="none"/>
+<text x="812" y="344" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >12</text>
+<text x="848" y="338" font-size="13" fill="#e07b00" text-anchor="start" font-weight="bold" >OUTA2</text>
+<text x="848" y="353" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ch.2 out A</text>
+<path d="M820 385 L842 385" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<text x="812" y="389" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >11</text>
+<text x="848" y="383" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold" >GND</text>
+<text x="848" y="398" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ground</text>
+<path d="M820 430 L842 430" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<text x="812" y="434" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >10</text>
+<text x="848" y="428" font-size="13" fill="#1b1f24" text-anchor="start" font-weight="bold" >GND</text>
+<text x="848" y="443" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ground</text>
+<path d="M820 475 L842 475" stroke="#e07b00" stroke-width="3" fill="none"/>
+<text x="812" y="479" font-size="12" fill="#667085" text-anchor="end" font-weight="normal" >9</text>
+<text x="848" y="473" font-size="13" fill="#e07b00" text-anchor="start" font-weight="bold" >OUTB2</text>
+<text x="848" y="488" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >ch.2 out B</text>
+<text x="20" y="340" font-size="14" fill="#1b1f24" text-anchor="start" font-weight="bold" >Key numbers, MX08L</text>
+<text x="20" y="362" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Motor supply VDD 2 to 8 V (absolute max 8.5 V)</text>
+<text x="20" y="380" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Logic supply VCC 2 to 5 V (absolute max 5.5 V)</text>
+<text x="20" y="398" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >1.0 A continuous, 1.5 A peak; on-resistance 0.35 ohm</text>
+<text x="20" y="416" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Input high: at least 0.6 x VCC; input low: at most 0.6 V</text>
+<text x="20" y="434" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Inputs: 15 kohm pull-down inside; absolute max 5.5 V</text>
+<text x="20" y="452" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >VCC may be left open if the inputs are above 2.4 V</text>
+<text x="20" y="470" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >No short-circuit protection (overtemperature 150 C only)</text>
+<text x="20" y="488" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Never connect VCC to VDD (datasheet warning)</text>
+<text x="20" y="530" font-size="14" fill="#1b1f24" text-anchor="start" font-weight="bold" >Finding the pins on the board</text>
+<text x="20" y="552" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Pin 1 is the corner with the dot (or the bevelled edge).</text>
+<text x="20" y="570" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Count down that side, then up the other side:</text>
+<text x="20" y="588" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >counter-clockwise, seen from above.</text>
+<text x="20" y="606" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >The motor wires go to OUTA and OUTB.</text>
+<text x="20" y="624" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >The old control chip drives INA and INB: trace those pins.</text>
+<text x="520" y="530" font-size="14" fill="#1b1f24" text-anchor="start" font-weight="bold" >Key numbers, MX1919</text>
+<text x="520" y="552" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Motor supply VDDx 2 to 9.6 V (absolute max 10 V)</text>
+<text x="520" y="570" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Logic supply VCCx 1.8 to 5 V (absolute max 7 V)</text>
+<text x="520" y="588" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Per channel 1.6 A continuous (both channels in use),</text>
+<text x="520" y="606" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >2.3 A continuous (one channel); peak 3.5 A</text>
+<text x="520" y="624" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >On-resistance 0.32 ohm (200 mA) to 0.41 ohm (1.5 A)</text>
+<text x="520" y="642" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Input high: at least 2 V; input low: at most 0.8 V</text>
+<text x="520" y="660" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Inputs: 12 kohm pull-down; absolute max = VCC</text>
+<text x="520" y="678" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Switching specified at 20 kHz; overtemperature 150 C</text>
+<text x="520" y="722" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal" >On the car both channels run in parallel (owner, 2026-11-17).</text>
+<text x="520" y="740" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal" >The datasheet gives no parallel rating: about 2 x 1.6 A is a guess.</text>
+<text x="20" y="790" font-size="14" fill="#1b1f24" text-anchor="start" font-weight="bold" >Truth table (both chips; MX1919: x = channel 1 or 2)</text>
+<rect x="20" y="802" width="80" height="24" rx="0" fill="#e8f1ff" stroke="#667085" stroke-width="1.5"/>
+<text x="60.0" y="819" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="bold" >INA</text>
+<rect x="100" y="802" width="80" height="24" rx="0" fill="#e8f1ff" stroke="#667085" stroke-width="1.5"/>
+<text x="140.0" y="819" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="bold" >INB</text>
+<rect x="180" y="802" width="100" height="24" rx="0" fill="#e8f1ff" stroke="#667085" stroke-width="1.5"/>
+<text x="230.0" y="819" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="bold" >OUTA</text>
+<rect x="280" y="802" width="100" height="24" rx="0" fill="#e8f1ff" stroke="#667085" stroke-width="1.5"/>
+<text x="330.0" y="819" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="bold" >OUTB</text>
+<rect x="380" y="802" width="340" height="24" rx="0" fill="#e8f1ff" stroke="#667085" stroke-width="1.5"/>
+<text x="550.0" y="819" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="bold" >Function</text>
+<rect x="20" y="826" width="80" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="60.0" y="843" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >L</text>
+<rect x="100" y="826" width="80" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="140.0" y="843" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >L</text>
+<rect x="180" y="826" width="100" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="230.0" y="843" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >open</text>
+<rect x="280" y="826" width="100" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="330.0" y="843" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >open</text>
+<rect x="380" y="826" width="340" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="388" y="843" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >standby: motor coasts, almost no current</text>
+<rect x="20" y="850" width="80" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="60.0" y="867" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >H</text>
+<rect x="100" y="850" width="80" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="140.0" y="867" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >L</text>
+<rect x="180" y="850" width="100" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="230.0" y="867" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >H</text>
+<rect x="280" y="850" width="100" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="330.0" y="867" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >L</text>
+<rect x="380" y="850" width="340" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="388" y="867" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >forward (current from OUTA to OUTB)</text>
+<rect x="20" y="874" width="80" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="60.0" y="891" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >L</text>
+<rect x="100" y="874" width="80" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="140.0" y="891" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >H</text>
+<rect x="180" y="874" width="100" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="230.0" y="891" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >L</text>
+<rect x="280" y="874" width="100" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="330.0" y="891" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >H</text>
+<rect x="380" y="874" width="340" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="388" y="891" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >reverse</text>
+<rect x="20" y="898" width="80" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="60.0" y="915" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >H</text>
+<rect x="100" y="898" width="80" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="140.0" y="915" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >H</text>
+<rect x="180" y="898" width="100" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="230.0" y="915" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >L</text>
+<rect x="280" y="898" width="100" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="330.0" y="915" font-size="12.5" fill="#1b1f24" text-anchor="middle" font-weight="normal" >L</text>
+<rect x="380" y="898" width="340" height="24" rx="0" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="388" y="915" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >brake (both outputs low)</text>
+<text x="20" y="940" font-size="14" fill="#1b1f24" text-anchor="start" font-weight="bold" >Connection to the ESP32 (proposal; the GPIO numbers are still to be chosen)</text>
+<rect x="30" y="960" width="170" height="150" rx="8" fill="#e8f1ff" stroke="#1769e0" stroke-width="2"/>
+<text x="115" y="984" font-size="14" fill="#1b1f24" text-anchor="middle" font-weight="bold" >ESP32 board</text>
+<text x="115" y="1001" font-size="11.5" fill="#667085" text-anchor="middle" font-weight="normal" >own 5 V from a buck</text>
+<path d="M200 1012 L330 1012" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<text x="206" y="1007" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >GPIO a: drive PWM</text>
+<rect x="330" y="1000" width="175" height="24" rx="4" fill="#ffffff" stroke="#1769e0" stroke-width="1.5"/>
+<text x="417" y="1016" font-size="12" fill="#1b1f24" text-anchor="middle" font-weight="normal" >MX1919 INA, pins 2 + 6</text>
+<path d="M200 1040 L330 1040" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<text x="206" y="1035" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >GPIO b: drive direction</text>
+<rect x="330" y="1028" width="175" height="24" rx="4" fill="#ffffff" stroke="#1769e0" stroke-width="1.5"/>
+<text x="417" y="1044" font-size="12" fill="#1b1f24" text-anchor="middle" font-weight="normal" >MX1919 INB, pins 3 + 7</text>
+<path d="M200 1068 L330 1068" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<text x="206" y="1063" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >GPIO c: steering A</text>
+<rect x="330" y="1056" width="175" height="24" rx="4" fill="#ffffff" stroke="#1769e0" stroke-width="1.5"/>
+<text x="417" y="1072" font-size="12" fill="#1b1f24" text-anchor="middle" font-weight="normal" >MX08L INA (pin 2)</text>
+<path d="M200 1096 L330 1096" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<text x="206" y="1091" font-size="11" fill="#667085" text-anchor="start" font-weight="normal" >GPIO d: steering B</text>
+<rect x="330" y="1084" width="175" height="24" rx="4" fill="#ffffff" stroke="#1769e0" stroke-width="1.5"/>
+<text x="417" y="1100" font-size="12" fill="#1b1f24" text-anchor="middle" font-weight="normal" >MX08L INB (pin 3)</text>
+<path d="M115 1110 L115 1122" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<path d="M115 1122 L505 1122" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<text x="205" y="1140" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold" >common GND (ESP32, battery -, chip GND pins)</text>
+<text x="520" y="962" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >The old control chip is gone: nothing but the ESP32 may</text>
+<text x="520" y="978" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >drive INA / INB.</text>
+<text x="520" y="1010" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Forward: INA = PWM, INB = low. Reverse: swapped.</text>
+<text x="520" y="1026" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Both low = coast (steering springs back if it has a spring).</text>
+<text x="520" y="1058" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >VCC is open on both chips on the car: leave it open.</text>
+<text x="520" y="1074" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >VDD stays on the car battery. Only GND is shared with the</text>
+<text x="520" y="1090" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >ESP32 (own buck): connect it on the battery side of the ground.</text>
+<text x="520" y="1122" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >The car's logic level was 3.0 V; the ESP32's 3.3 V is close.</text>
+<text x="520" y="1138" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >Put about 1 kohm in series with each input (limits clamp current).</text>
+<text x="520" y="1170" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >MX1919: both channels in parallel: inputs 2+6 and 3+7, outputs</text>
+<text x="520" y="1186" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal" >16+12 and 13+9, as on the car. No short-circuit protection.</text>
+</svg>

@@ -1,0 +1,70 @@
+# Caddyfile for the game UI when Caddy runs on ANOTHER machine than the relay: Caddy (public, TLS) forwards to streamhost on the LAN.
+#
+#   browser / phone --https / wss--> Caddy :443 (game.malpy.de, the Caddy machine) --http / ws over the LAN--> Node relay on streamhost 192.168.178.170:8080
+#
+# The relay serves all of it itself: the pages (lobby, cockpit, splitscreen), the scripts, the 3D show car (vendor/, media/models/), the music
+# (media/*.m4a, *.mp3), GET /api/rooms and the WebSocket rooms. Caddy only terminates TLS and proxies, so a single reverse_proxy covers every element.
+#
+# What has to be true on streamhost (SETUP.md section 4.3 assumes the relay and Caddy share a machine; here they do not):
+#   * /etc/remotestream.env:  HOST=0.0.0.0   (or 192.168.178.170)  PORT=8080   - NOT 127.0.0.1, or Caddy cannot reach the relay
+#   * the relay port is open to the Caddy machine ONLY:   sudo ufw allow from <LAN address of the Caddy machine> to any port 8080 proto tcp
+#     (the relay speaks plain HTTP: never forward 8080 on the router, and do not open it to the whole LAN if you can avoid it)
+#   * streamhost keeps a fixed LAN address (DHCP reservation in the router), because it is written below
+# coturn (TURN, port 3478 TCP+UDP and the UDP range 49152-49200) is NOT HTTP and does not pass through Caddy: the router forwards those ports straight to
+# streamhost, not to the Caddy machine (SETUP.md sections 4.1 and 4.5). DNS for game.malpy.de points to the router's public address (443 -> Caddy machine).
+#
+# Needs: Caddy 2.6 or newer on the Caddy machine.
+# Check the file before loading it:   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# Load it without a restart:           sudo systemctl reload caddy
+# (Not tested yet: written from the Caddy documentation. If your Caddy already has other sites, add only the block below.)
+
+game.malpy.de {
+	# Compression for text, scripts, JSON, SVG. Audio, images and the glb model are left alone (already compressed).
+	encode zstd gzip
+
+	# The tokens are in the URL (?token=...): never send the URL to other sites, and keep them out of the log (see "log" below).
+	header {
+		Referrer-Policy no-referrer
+		X-Content-Type-Options nosniff
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Files that never change under the same name may be cached for a day: the three.js files, the draco decoder, the 3D model, the music.
+	# The pages and the scripts of the Cockpit are NOT cached (no header), so a new version shows up at once.
+	@heavy path /vendor/* /media/*
+	header @heavy Cache-Control "public, max-age=86400"
+
+	# The tokens must not end up in the access log.
+	log {
+		output file /var/log/caddy/game.malpy.de.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete token
+				}
+				request>headers>Authorization delete
+			}
+		}
+	}
+
+	# Everything goes to the relay on streamhost: pages, files, /api/rooms and the WebSockets. Caddy upgrades WebSocket connections by itself.
+	# The long-lived sockets (camera frames, control frames) are not cut by Caddy; the relay and the browsers do their own heartbeats.
+	reverse_proxy 192.168.178.170:8080 {
+		# Camera frames and control frames must not wait in a proxy buffer: send each chunk at once.
+		flush_interval -1
+
+		# streamhost off or the relay stopped: fail quickly with a clear message instead of hanging (see handle_errors).
+		transport http {
+			dial_timeout 4s
+		}
+	}
+
+	handle_errors {
+		respond "The game server (streamhost) is not reachable. Try again in a minute." 502
+	}
+}

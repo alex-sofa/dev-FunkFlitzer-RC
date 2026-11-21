@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cockpit Lounge</title>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<style>
+  /* ---------- show car (3D, car3d.js): right side of the map, behind the HUD ---------- */
+  #car3d { position: absolute; right: 1vw; top: 35vh; width: min(36vw, 580px); height: min(36vh, 360px); z-index: 3; opacity: 0; transition: opacity 1.2s; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #car3d.dragging { cursor: grabbing; }
+  #car3d.ready { opacity: 1; }
+  #car3d canvas { display: block; width: 100%; height: 100%; }
+  #car3d small { position: absolute; right: 8px; bottom: -4px; font-size: 9px; letter-spacing: .12em; color: #5d6672; }
+  @media (max-width: 980px) { #car3d { display: none; } }
+  :root { color-scheme: dark; --bg: #07090c; --cyan: #21e6ff; --blue: #1a6dff; --amber: #ffa800; --good: #4cff9a; --bad: #ff5a5a; --grey: #6a7380;
+    --chrome: linear-gradient(#fff 0%, #dbe3ee 45%, #8591a3 55%, #eaf0f8 100%); --panel: rgba(8,11,15,.9); --edge: rgba(255,255,255,.18); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: #e8edf5; overflow: hidden;
+    font-family: Bahnschrift, "Arial Narrow", "Segoe UI", system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; }
+  button { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
+  /* ---------- map stage: same aspect as the map, scaled like background-size: cover ---------- */
+  #stage { position: absolute; left: 50%; top: 50%; width: max(100vw, calc(100vh * 1.7365)); height: max(100vh, calc(100vw / 1.7365)); transform: translate(-50%, -50%); }
+  #stage > img, #stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #route path { fill: none; stroke: var(--amber); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 16 11; animation: dash 1s linear infinite; filter: drop-shadow(0 0 6px var(--amber)); }
+  @keyframes dash { to { stroke-dashoffset: -27; } }
+  .shade { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 42%, transparent 45%, rgba(0,0,0,.6) 100%),
+                linear-gradient(rgba(7,9,12,.8) 0, transparent 18%, transparent 62%, rgba(7,9,12,.92) 100%); }
+  .scan { position: absolute; inset: 0; pointer-events: none; opacity: .10; background: repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 3px); }
+  .sweep { position: absolute; left: 50%; top: 58%; width: 1500px; height: 1500px; margin: -750px 0 0 -750px; border-radius: 50%; pointer-events: none; mix-blend-mode: screen;
+    background: conic-gradient(from 0deg, rgba(255,255,255,.13), rgba(255,255,255,0) 16%, transparent 100%); animation: spin 6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- pins ---------- */
+  .pin { position: absolute; transform: translate(-50%, -100%); text-align: center; z-index: 2; --c: var(--grey); }
+  .pin .ring { position: relative; width: 52px; height: 52px; margin: 0 auto; border-radius: 50%; border: 3px solid var(--c); background: rgba(5,8,12,.88);
+    display: grid; place-items: center; font: 900 20px/1 inherit; font-style: italic; box-shadow: 0 0 22px var(--c); }
+  .pin.free .ring::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--c); animation: ping 1.8s ease-out infinite; }
+  @keyframes ping { to { transform: scale(2.1); opacity: 0; } }
+  .pin .stem { width: 2px; height: 14px; margin: 0 auto; background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .pin .plate { margin-top: 4px; padding: 4px 14px 4px 12px; font-size: 12px; font-weight: 800; background: rgba(5,8,12,.92); border-left: 4px solid var(--c); white-space: nowrap; text-align: left;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+  .pin .plate small { display: block; font-size: 10px; color: #9aa4b2; font-weight: 600; }
+  .pin.free { --c: var(--good); } .pin.used { --c: var(--bad); } .pin.off .ring { box-shadow: none; }
+  .pin.next { --c: var(--amber); z-index: 3; } .pin.next .ring { width: 62px; height: 62px; border-width: 4px; }
+  .you { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 0 6px rgba(33,230,255,.25), 0 0 26px var(--cyan); z-index: 2; }
+  .you::after { content: "YOU"; position: absolute; left: 50%; top: 30px; transform: translateX(-50%); font-size: 11px; font-weight: 800; color: var(--cyan); letter-spacing: .3em; }
+
+  /* ---------- top HUD ---------- */
+  .top { position: absolute; top: 20px; left: 32px; right: 32px; display: flex; align-items: center; gap: 22px; z-index: 5; }
+  .logo { font-size: 40px; font-weight: 900; font-style: italic; letter-spacing: .05em; line-height: 1; background: var(--chrome); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 10px rgba(255,255,255,.35)); }
+  .logo span { color: var(--amber); -webkit-text-fill-color: var(--amber); font-size: 15px; letter-spacing: .4em; margin-left: 8px; }
+  .chip { padding: 8px 22px; font-size: 13px; font-weight: 800; background: var(--panel); border: 1px solid var(--edge);
+    clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); color: #aab3c0; }
+  .chip b { color: var(--good); } .chip.bad b { color: var(--bad); }
+  .chip.name { display: flex; align-items: center; gap: 10px; cursor: text; }
+  .chip.name input { width: 6ch; padding: 0 0 1px; border: 0; border-bottom: 2px solid var(--amber); background: transparent; color: #fff;
+    font: inherit; font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .12em; outline: none; }
+  .chip.name input::placeholder { color: #5d6672; }
+  .chip.name:focus-within { border-color: var(--amber); }
+  .radio { margin-left: auto; display: flex; align-items: center; gap: 12px; padding: 8px 18px 8px 10px; background: var(--panel); border: 1px solid var(--edge); width: min(430px, 44vw);
+    clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%); }
+  #play { width: 36px; height: 36px; flex: none; border-radius: 50%; border: 2px solid var(--cyan); background: #04181d; color: var(--cyan); font-size: 12px; line-height: 1; }
+  #play:hover { background: #07303a; } #play:disabled { opacity: .4; cursor: default; }
+  #next { width: 30px; height: 30px; flex: none; border-radius: 50%; border: 2px solid var(--cyan); background: #04181d; color: var(--cyan); font-size: 8px; line-height: 1; padding: 0; letter-spacing: -1px; }
+  #next:hover { background: #07303a; } #next:disabled { opacity: .4; cursor: default; }
+  .artist { font-size: 11px; font-weight: 600; color: #8fa9b0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 14px; margin-bottom: 2px; }
+  .meta { min-width: 0; flex: 1; }
+  .np { font-size: 9px; letter-spacing: .3em; color: var(--cyan); }
+  #note { color: var(--amber); }
+  .ticker { overflow: hidden; white-space: nowrap; font-size: 14px; font-weight: 800; font-style: italic; }
+  .ticker span { display: inline-block; }
+  .ticker.scroll span { animation: tick 9s ease-in-out infinite alternate; }
+  @keyframes tick { from { transform: translateX(0); } to { transform: translateX(var(--shift, 0px)); } }
+  .bar { height: 3px; margin-top: 5px; background: #20262e; overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: var(--cyan); }
+  .eq { display: flex; align-items: flex-end; gap: 2px; height: 24px; flex: none; }
+  .eq i { width: 4px; background: var(--cyan); animation: eq .8s ease-in-out infinite; }
+  .eq i:nth-child(2n) { animation-duration: .6s; } .eq i:nth-child(3n) { animation-duration: 1s; } .eq i:nth-child(4n) { animation-delay: .25s; }
+  .radio.paused .eq i { animation-play-state: paused; height: 15%; }
+  @keyframes eq { 0%, 100% { height: 20%; } 50% { height: 100%; } }
+  #vol { width: 80px; flex: none; accent-color: var(--cyan); }
+
+  /* ---------- event cards ---------- */
+  .cards { position: absolute; left: 32px; right: 32px; bottom: 26px; display: flex; gap: 16px; align-items: stretch; z-index: 5; }
+  .card { position: relative; padding: 16px 34px 16px 26px; background: var(--panel); border-left: 6px solid #4b5563;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 0 100%); min-width: 300px; }
+  .card h2 { margin: 0; font-size: 30px; font-style: italic; font-weight: 900; line-height: 1.1; }
+  .card p { margin: 2px 0 8px; font-size: 12px; color: #9aa4b2; }
+  .stat { font-size: 12px; font-weight: 800; margin-bottom: 8px; min-height: 16px; }
+  .card.main { flex: 1.5; background: linear-gradient(90deg, rgba(255,168,0,.96), rgba(255,110,0,.93)); color: #170c00; border-left-color: #fff; box-shadow: 0 0 40px rgba(255,168,0,.3); }
+  .card.main p, .card.main .stat { color: #4a2a00; }
+  .go { display: inline-block; padding: 8px 28px; border: 0; font-size: 15px; font-weight: 900; font-style: italic; background: #170c00; color: var(--amber);
+    clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+  .go:hover { filter: brightness(1.25); } .go:disabled { opacity: .5; cursor: default; }
+  .go.waiting { animation: wait 1.1s ease-in-out infinite; }
+  @keyframes wait { 50% { background: #5a3300; } }
+  .card.split { border-left-color: var(--cyan); }
+  .card.split .go { background: var(--cyan); color: #00222a; }
+  .row { display: flex; align-items: center; gap: 14px; }
+  .chips { display: flex; gap: 6px; }
+  .chips button { font-style: italic; font-weight: 800; font-size: 13px; padding: 5px 13px; border: 1px solid rgba(255,255,255,.35); background: transparent;
+    clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+  .chips button[aria-pressed="true"] { background: #fff; color: #111; border-color: #fff; }
+  .layout { display: grid; gap: 3px; width: 56px; height: 38px; margin-left: auto; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+  .layout[data-n="3"], .layout[data-n="4"] { grid-template-rows: 1fr 1fr; }
+  .layout b { background: rgba(33,230,255,.3); border: 1px solid var(--cyan); }
+  .layout[data-n="3"] b:nth-child(3) { grid-column: 1 / span 2; }
+  .card.info { min-width: 200px; flex: none; }
+  .card.info h2 { font-size: 24px; }
+  #relayMsg { color: var(--amber); }
+
+  @media (max-width: 980px) {
+    .top { flex-wrap: wrap; gap: 10px; } .radio { width: 100%; margin-left: 0; } .logo { font-size: 30px; }
+    .cards { flex-direction: column; left: 12px; right: 12px; bottom: 12px; gap: 8px; max-height: 62vh; overflow-y: auto; }
+    .card { min-width: 0; padding: 10px 28px 10px 18px; } .card h2 { font-size: 22px; } .card.info { display: none; }
+    .pin .plate small { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .sweep, .pin.free .ring::after, #route path, .eq i, .ticker.scroll span, .go.waiting { animation: none; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <img src="lobby-map.svg" alt="">
+  <svg id="route" viewBox="0 0 1740 1002" aria-hidden="true"><path id="routePath" d=""/></svg>
+  <div id="pins"></div>
+  <div class="you" id="you" style="left:50.6%; top:55.5%"></div>
+</div>
+<div id="car3d" aria-hidden="true"><small>FERRARI 458 ITALIA MODEL BY VICENT091036 &middot; THREE.JS EXAMPLES</small></div>
+<div class="sweep"></div>
+<div class="shade"></div>
+<div class="scan"></div>
+
+<header class="top">
+  <div class="logo">COCKPIT<span>LOUNGE</span></div>
+  <div class="chip" id="relayChip">RELAY &hellip;</div>
+  <label class="chip name">PLAYER
+    <input id="playerName" maxlength="5" size="5" autocomplete="off" spellcheck="false" placeholder="NAME" aria-label="Player name, 5 characters at most">
+  </label>
+  <div class="radio paused" id="radio">
+    <button id="play" aria-label="Play music">&#9654;</button>
+    <div class="meta">
+      <div class="np">NOW PLAYING <span id="note"></span></div>
+      <div class="ticker" id="ticker"><span id="title">Riders On The Storm (Fredwreck Remix)</span></div>
+      <div class="artist" id="artist"></div>
+      <div class="bar"><i id="progress"></i></div>
+    </div>
+    <button id="next" aria-label="Next song" title="Next song">&#9654;&#9654;&#10072;</button>
+    <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <input id="vol" type="range" min="0" max="1" step="0.05" value="0.6" aria-label="Volume">
+  </div>
+</header>
+
+<main class="cards">
+  <section class="card main" id="onlineCard">
+    <h2>ONLINE</h2>
+    <p>Next free car &middot; full screen &middot; GPS, G-force, rear view</p>
+    <div class="stat" id="onlineStat">&nbsp;</div>
+    <button class="go" id="onlineBtn" disabled>LOOKING FOR CARS&hellip;</button>
+    <div class="stat" id="onlineHint" style="margin:8px 0 0"></div>
+  </section>
+
+  <section class="card split" id="splitCard">
+    <h2>SPLITSCREEN</h2>
+    <p>Several players, one screen, one car each</p>
+    <div class="row">
+      <div class="chips" id="seg" role="group" aria-label="Number of players">
+        <button data-n="2" aria-pressed="true">2P</button><button data-n="3" aria-pressed="false">3P</button><button data-n="4" aria-pressed="false">4P</button>
+      </div>
+      <button class="go" id="splitBtn">START</button>
+      <div class="layout" id="layoutIcon" data-n="2" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <section class="card info">
+    <h2 id="padCount">0 PADS</h2>
+    <p id="padHint">Press a button on every gamepad</p>
+    <div class="stat" id="relayMsg"></div>
+  </section>
+</main>
+<audio id="audio" preload="auto"></audio>
+
+<script src="token.js"></script>
+<script src="player.js"></script>
+<script type="module" src="car3d.js"></script>
+<script src="lobbylogic.js"></script>
+<script>
+const params = new URLSearchParams(location.search);
+// Old links (/?room=car1&token=...) still open the cockpit directly.
+if (params.has('room')) location.replace('cockpit.html' + location.search);
+
+const DEMO = params.has('demo');   // ?demo shows made-up cars without a relay (for looking at the design)
+const DEMO_ROOMS = [
+  { room: 'car1', sender: true, receiver: false }, { room: 'car1-rear', sender: true, receiver: false },
+  { room: 'car2', sender: true, receiver: true, player: 'ANNA' }, { room: 'car3', sender: true, receiver: false, kind: 'mjpeg' },
+];
+
+// ---- player name (max 5 characters, remembered in this browser; shown in the minimap legend) ----
+const nameInput = document.getElementById('playerName');
+nameInput.value = PlayerName.get(1);
+nameInput.addEventListener('input', () => {
+  const c = PlayerName.clean(nameInput.value);
+  if (c !== nameInput.value) nameInput.value = c;
+  PlayerName.set(1, c);
+});
+
+const token = CockpitToken.current();   // from ?token= (then remembered in a cookie) or from the cookie
+const L = LobbyLogic;
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+
+const pageUrl = (page, extra) => CockpitToken.url(page, extra, token);
+
+// ---- map: the cars sit at fixed spots of the traced map (x, y in the 1740 x 1002 map space) ----
+const MAP_W = 1740, MAP_H = 1002;
+const ANCHORS = [
+  { x: 1230, y: 345 }, { x: 880, y: 395 }, { x: 510, y: 635 }, { x: 240, y: 520 },
+  { x: 800, y: 175 }, { x: 1050, y: 600 }, { x: 345, y: 300 }, { x: 1560, y: 440 },
+];
+const YOU = { x: 0.506 * MAP_W, y: 0.555 * MAP_H };
+const pretty = (name) => String(name).replace(/(\d+)$/, ' $1');   // car1 -> car 1
+function carNumber(name) { const m = /(\d+)$/.exec(name); return m ? parseInt(m[1], 10) : 0; }
+function anchorFor(name) {
+  const n = carNumber(name);
+  let i = n ? n - 1 : [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return ANCHORS[i % ANCHORS.length];
+}
+
+// ---- cars online ----
+let rooms = [];
+let relayOk = false;
+let waiting = false;     // online mode: waiting for a free car
+
+async function refresh() {
+  if (DEMO) { rooms = DEMO_ROOMS; relayOk = true; render(); return; }
+  try {
+    const r = await fetch('/api/rooms' + (token ? '?token=' + encodeURIComponent(token) : ''), { cache: 'no-store' });
+    if (r.status === 401) {
+      relayOk = false; rooms = [];
+      setRelayMsg(token ? 'Token not accepted' : 'Token missing');
+      CockpitToken.prompt({ missing: !token });    // asks once, stores the answer in the cookie and reloads
+    }
+    else if (!r.ok) throw new Error('HTTP ' + r.status);
+    else { rooms = (await r.json()).rooms || []; relayOk = true; setRelayMsg(''); }
+  } catch (e) {
+    relayOk = false; rooms = [];
+    setRelayMsg('Relay unreachable');
+  }
+  render();
+  if (waiting) tryOnline();
+}
+function setRelayMsg(t) { $('relayMsg').textContent = t; }
+
+function pinNode(name, state, next, rear, player, kind) {
+  const a = anchorFor(name);
+  const d = document.createElement('div');
+  d.className = `pin ${state}${next ? ' next' : ''}`;
+  d.style.left = (a.x / MAP_W * 100) + '%';
+  d.style.top = (a.y / MAP_H * 100) + '%';
+  const n = carNumber(name);
+  const text = { free: next ? 'next free car' : 'free', used: player ? 'driver ' + player : 'in use', off: 'no phone connected' }[state] + (rear && state !== 'off' ? ' · rear cam' : '') + (kind === 'mjpeg' && state !== 'off' ? ' · wifi cam' : '');
+  d.innerHTML = '<div class="ring"></div><div class="stem"></div><div class="plate"></div>';
+  d.querySelector('.ring').textContent = n || '?';
+  const plate = d.querySelector('.plate');
+  plate.append(`${pretty(name)} · ${state === 'off' ? 'OFFLINE' : state === 'used' ? 'IN USE' : 'FREE'}`);
+  const s = document.createElement('small'); s.textContent = text; plate.appendChild(s);
+  d.setAttribute('aria-label', `${name}: ${text}`);
+  return d;
+}
+
+function render() {
+  const cars = L.cars(rooms);
+  const free = L.freeCars(rooms);
+  const next = L.pickNextFree(rooms);
+
+  // pins: every online car plus the default slots car1..car4 (grey when no phone is there)
+  const pins = $('pins');
+  pins.textContent = '';
+  const names = new Set(cars.map((c) => c.room));
+  for (let i = 1; i <= 4; i++) names.add('car' + i);
+  [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).forEach((name) => {
+    const c = cars.find((x) => x.room === name);
+    const state = !c ? 'off' : c.receiver ? 'used' : 'free';
+    const rear = rooms.some((r) => r.room === L.rearOf(name) && r.sender);
+    pins.appendChild(pinNode(name, state, !!next && next.room === name, rear, c && c.player, c && c.kind));
+  });
+
+  // route from "you" to the next free car
+  const path = $('routePath');
+  if (next) {
+    const t = anchorFor(next.room);
+    const mx = (YOU.x + t.x) / 2, my = (YOU.y + t.y) / 2;
+    const dx = t.x - YOU.x, dy = t.y - YOU.y;
+    const cx = mx - dy * 0.22, cy = my + dx * 0.22;
+    path.setAttribute('d', `M${YOU.x} ${YOU.y} Q${cx} ${cy} ${t.x} ${t.y}`);
+  } else path.setAttribute('d', '');
+
+  // relay chip
+  const chip = $('relayChip');
+  chip.classList.toggle('bad', !relayOk);
+  chip.innerHTML = relayOk ? `RELAY <b>ONLINE</b> &nbsp;|&nbsp; ${cars.length} CAR${cars.length === 1 ? '' : 'S'}` : 'RELAY <b>OFFLINE</b>';
+
+  // online card
+  const btn = $('onlineBtn');
+  $('onlineStat').textContent = !relayOk ? 'no connection to the relay' : cars.length
+    ? `${free.length} free of ${cars.length} car${cars.length === 1 ? '' : 's'} online` : 'no car online yet';
+  btn.disabled = !relayOk;
+  btn.classList.toggle('waiting', waiting);
+  btn.textContent = waiting ? 'WAITING FOR A FREE CAR… (CANCEL)' : !relayOk ? 'NO CONNECTION' : next ? `DRIVE ${pretty(next.room).toUpperCase()}` : 'WAIT FOR A FREE CAR';
+  if (!waiting) $('onlineHint').textContent = '';
+}
+
+// ---- online mode ----
+function goOnline(car) {
+  const extra = { room: car.room, from: 'lobby' };
+  if (L.rearAvailable(rooms, car.room)) extra.rear = L.rearOf(car.room);
+  location.href = pageUrl('cockpit.html', extra);
+}
+function tryOnline() {
+  const car = L.pickNextFree(rooms);
+  if (car) { waiting = false; goOnline(car); return true; }
+  return false;
+}
+function setWaiting(on) {
+  waiting = on;
+  $('onlineHint').textContent = on ? 'You are connected as soon as a car is free.' : '';
+  render();
+}
+$('onlineBtn').onclick = () => {
+  if (waiting) { setWaiting(false); return; }
+  if (!tryOnline()) setWaiting(true);
+};
+
+// ---- splitscreen ----
+let players = parseInt(store.get('cockpit.split.n', '2'), 10);
+if (![2, 3, 4].includes(players)) players = 2;
+function showPlayers() {
+  document.querySelectorAll('#seg button').forEach((b) => b.setAttribute('aria-pressed', String(parseInt(b.dataset.n, 10) === players)));
+  const icon = $('layoutIcon');
+  icon.dataset.n = String(players);
+  icon.textContent = '';
+  for (let i = 0; i < players; i++) icon.appendChild(document.createElement('b'));
+}
+document.querySelectorAll('#seg button').forEach((b) => {
+  b.onclick = () => { players = parseInt(b.dataset.n, 10); store.set('cockpit.split.n', String(players)); showPlayers(); };
+});
+showPlayers();
+$('splitBtn').onclick = () => {
+  const names = L.splitAssignment(rooms, players);
+  location.href = pageUrl('split.html', { rooms: names.join(',') });
+};
+
+// ---- gamepads (a pad only shows up after a button press) ----
+function showPads() {
+  const n = (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter((p) => p && p.connected).length;
+  $('padCount').textContent = `${n} PAD${n === 1 ? '' : 'S'}`;
+}
+addEventListener('gamepadconnected', showPads);
+addEventListener('gamepaddisconnected', showPads);
+showPads();
+
+// ---- music ----
+const audio = $('audio');
+const playBtn = $('play');
+const PREF_OFF = 'cockpit.lobby.music.off';
+// Playlist: plays in this order, then starts again from the first song.
+const PLAYLIST = [
+  { src: 'media/Funk Flitzer.m4a', title: 'Funk Flitzer (Lowrider Remix)', artist: 'Dr. Relax feat. Suno Dog' },
+  { src: 'media/lobby.m4a', title: 'Riders On The Storm (Fredwreck Remix)', artist: 'Snoop Dogg' },
+];
+let trackNo = 0;
+function loadTrack(i) {
+  trackNo = i % PLAYLIST.length;
+  const t = PLAYLIST[trackNo];
+  audio.src = encodeURI(t.src);
+  $('title').textContent = t.title;
+  $('artist').textContent = t.artist || '';
+  if ('mediaSession' in navigator && window.MediaMetadata) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || '', album: 'Cockpit Lounge' });
+  }
+  fitTicker();
+}
+audio.addEventListener('ended', () => { loadTrack(trackNo + 1); startMusic(); });
+// Next song: a pause stays a pause (the song is only loaded), otherwise the next one starts at once.
+$('next').onclick = () => {
+  const wasPaused = audio.paused;
+  failed = 0;
+  loadTrack(trackNo + 1);
+  if (!wasPaused) startMusic();
+};
+audio.volume = Math.max(0, Math.min(1, parseFloat(store.get('cockpit.lobby.volume', '0.6'))));
+$('vol').value = audio.volume;
+$('vol').oninput = (e) => { audio.volume = parseFloat(e.target.value); store.set('cockpit.lobby.volume', String(audio.volume)); };
+
+function showPlaying() {
+  const on = !audio.paused;
+  playBtn.innerHTML = on ? '&#10074;&#10074;' : '&#9654;';
+  playBtn.setAttribute('aria-label', on ? 'Pause music' : 'Play music');
+  $('radio').classList.toggle('paused', !on);
+}
+// Browsers block sound before the first click, touch or key press. Then the song starts muted (always allowed) and the
+// first gesture turns the sound on, so the music runs from the moment the page opens.
+async function startMusic() {
+  try { await audio.play(); $('note').textContent = audio.muted ? '· CLICK FOR SOUND' : ''; }
+  catch {
+    try { audio.muted = true; await audio.play(); $('note').textContent = '· CLICK FOR SOUND'; }
+    catch { audio.muted = false; $('note').textContent = '· PRESS PLAY'; }
+  }
+  showPlaying();
+}
+function unmuteOnGesture() {
+  if (!audio.muted) return;
+  audio.muted = false;
+  if (!audio.paused) $('note').textContent = '';
+}
+playBtn.onclick = () => {
+  if (audio.paused) { store.set(PREF_OFF, '0'); startMusic(); }
+  else { audio.pause(); store.set(PREF_OFF, '1'); showPlaying(); }
+};
+audio.addEventListener('play', showPlaying);
+audio.addEventListener('pause', showPlaying);
+audio.addEventListener('timeupdate', () => {
+  $('progress').style.width = audio.duration ? (audio.currentTime / audio.duration * 100) + '%' : '0';
+});
+// A missing file is skipped; if no song loads at all the player is disabled.
+let failed = 0;
+audio.addEventListener('error', () => {
+  if (++failed < PLAYLIST.length) { loadTrack(trackNo + 1); if (store.get(PREF_OFF, '0') !== '1') startMusic(); return; }
+  $('title').textContent = 'Lobby music not found (media/)'; playBtn.disabled = true; $('next').disabled = true; $('artist').textContent = ''; fitTicker();
+});
+audio.addEventListener('playing', () => { failed = 0; });
+if ('mediaSession' in navigator) {
+  navigator.mediaSession.metadata = new MediaMetadata({ title: $('title').textContent, album: 'Cockpit Lounge' });
+  navigator.mediaSession.setActionHandler('play', () => playBtn.click());
+  navigator.mediaSession.setActionHandler('pause', () => playBtn.click());
+}
+// Long titles scroll back and forth, short ones stay put.
+function fitTicker() {
+  const t = $('ticker'), s = $('title');
+  const over = s.offsetWidth - t.clientWidth;
+  t.classList.toggle('scroll', over > 0);
+  if (over > 0) s.style.setProperty('--shift', -over + 'px');
+}
+addEventListener('resize', fitTicker);
+loadTrack(0);
+if (store.get(PREF_OFF, '0') !== '1') {
+  startMusic();
+  // The first click, touch or key press turns the sound on (or starts the song if even muted playback was refused).
+  const first = () => {
+    ['pointerdown', 'keydown', 'touchstart'].forEach((e) => removeEventListener(e, first));
+    if (store.get(PREF_OFF, '0') === '1') return;
+    if (audio.paused) { audio.muted = false; startMusic(); } else unmuteOnGesture();
+  };
+  ['pointerdown', 'keydown', 'touchstart'].forEach((e) => addEventListener(e, first));
+}
+showPlaying();
+
+// ---- go ----
+refresh().then(() => { if (params.get('auto') === 'online') $('onlineBtn').click(); });
+if (!DEMO) setInterval(refresh, 2000);
+</script>
+</body>
+</html>
