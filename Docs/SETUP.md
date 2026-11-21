@@ -89,7 +89,7 @@ Configuration (environment variables):
 |---|---|---|
 | `PORT` | `8080` | HTTP/WebSocket port |
 | `HOST` | `0.0.0.0` | Bind address. Use `127.0.0.1` when your Caddy runs on the same machine (section 4) |
-| `TOKEN` | *(empty)* | If set, clients must connect with `?token=<TOKEN>` |
+| `LOBBIES` | `Default:` | The lobbies, comma separated, each `name[:password]`, e.g. `Default:,Club:secret`. A lobby is a named group of cars; an empty password means open. The default is one open lobby called `Default` |
 | `MAX_ROOMS` | `12` | Max simultaneous rooms (every car and every rear-view phone is one room); one more is refused |
 | `PUBLIC_DIR` | `../AndroidPilot_Cockpit/public` | Folder with the web frontend that the relay serves |
 | `STUN_URLS` | Google STUN | Comma-separated STUN URLs handed to both clients |
@@ -106,7 +106,7 @@ A room holds exactly one sender (phone) and one receiver (browser). Without `roo
 winget install OpenJS.NodeJS.LTS        # then open a new terminal
 cd Relay
 npm install
-$env:TOKEN = "demo1"; $env:PORT = "8080"; npm start
+$env:PORT = "8080"; npm start
 ```
 
 Allow Node through Windows Firewall on private networks when prompted, otherwise the phone cannot reach the port.
@@ -121,7 +121,7 @@ sudo apt install -y nodejs
 
 cd Relay
 npm install --omit=dev
-TOKEN=demo1 PORT=8080 npm start
+PORT=8080 npm start
 
 sudo ufw allow 8080/tcp        # only if ufw is enabled
 ```
@@ -136,7 +136,7 @@ After=network.target
 [Service]
 # deploy the folders Relay/ and AndroidPilot_Cockpit/ side by side under /opt/remotestream
 WorkingDirectory=/opt/remotestream/Relay
-EnvironmentFile=/etc/remotestream.env      # TOKEN=, TURN_SECRET=, ... (see section 4)
+EnvironmentFile=/etc/remotestream.env      # LOBBIES=, TURN_SECRET=, ... (see section 4)
 ExecStart=/usr/bin/node server.js
 Restart=always
 User=www-data
@@ -150,13 +150,13 @@ sudo systemctl enable --now remotestream
 journalctl -u remotestream -f        # logs
 ```
 
-Do not expose plain `ws://` / `http://` to the internet: put your own reverse proxy (Caddy) in front for HTTPS/WSS (section 4) and use a strong token.
+Do not expose plain `ws://` / `http://` to the internet: put your own reverse proxy (Caddy) in front for HTTPS/WSS (section 4) and give every lobby that is reachable from the internet a password (`LOBBIES="Default:,Club:secret"`); the standard `Default` lobby has none.
 
 ### 2.3 Tests
 
 ```bash
-cd Relay && npm test                         # rooms, token, TURN credentials, API, positions, names, static serving
-cd AndroidPilot_Cockpit && npm test          # control frames, lobby rules, minimap math, tokens, names
+cd Relay && npm test                         # rooms, lobbies and passwords, TURN credentials, API, positions, names, static serving
+cd AndroidPilot_Cockpit && npm test          # control frames, lobby rules, minimap math, lobby login, names
 cd AndroidPilot_Phone && .\gradlew.bat testDebugUnitTest
 cd AndroidPilot_Bridge && pio run            # compiles the firmware (ESP8266, D1 mini); -e esp32s3 for the ESP32-S3 build
 cd ESPPilot && pio run                       # compiles the Wi-Fi camera car firmware (ESP32-S3)
@@ -170,11 +170,11 @@ anything in `Shared/esp/`, build both firmware projects.
 
 ## 3. Using it on the LAN (quick test)
 
-1. Start the relay (section 2). It prints `signaling + receiver on http://0.0.0.0:8080 (token required), max 12 rooms, no TURN`.
-2. **Lobby:** open `http://<server-ip>:8080/?token=<TOKEN>` in Chrome or Edge (see [AndroidPilot_Cockpit/README.md](../AndroidPilot_Cockpit/README.md)): "Online" gives you the next free
-   car, "Splitscreen" shows 2-4 cars on one screen. A direct link `http://<server-ip>:8080/?room=car1&token=<TOKEN>` still opens the cockpit of
+1. Start the relay (section 2). It prints `signaling + receiver on http://0.0.0.0:8080 ), max 12 rooms per lobby, no TURN`, for example `lobbies: Default (open), max 12 rooms per lobby, no TURN`.
+2. **Lobby:** open `http://<server-ip>:8080/` in Chrome or Edge (the first visit asks for a user name, the lobby and an optional password) (see [AndroidPilot_Cockpit/README.md](../AndroidPilot_Cockpit/README.md)): "Online" gives you the next free
+   car, "Splitscreen" shows 2-4 cars on one screen. A direct link `http://<server-ip>:8080/?room=car1` still opens the cockpit of
    that car. For the lobby music copy your own audio files to `AndroidPilot_Cockpit/public/media/lobby.m4a` and `start.mp3` (not part of the repository).
-3. **App:** phone on the same Wi-Fi. Enter `ws://<server-ip>:8080/?room=car1&token=<TOKEN>`,
+3. **App:** phone on the same Wi-Fi. Enter `ws://<server-ip>:8080/?lobby=Default&room=car1`,
    grant the camera permission, tap Start.
 
 Find the server IP: `ipconfig` on Windows, `ip -4 addr` on Ubuntu.
@@ -216,7 +216,7 @@ For the **LAN test** (no internet, no Caddy, no coturn) only 8080/TCP on `stream
 ### 4.2 Secrets
 
 ```bash
-openssl rand -hex 16   # -> TOKEN        (viewers/phones need it in their URL)
+# lobby passwords: choose them yourself or use  openssl rand -hex 8   (players type them once in the login popup)
 openssl rand -hex 32   # -> TURN_SECRET  (shared by the relay and coturn only)
 ```
 
@@ -227,7 +227,7 @@ openssl rand -hex 32   # -> TURN_SECRET  (shared by the relay and coturn only)
 ```
 HOST=127.0.0.1
 PORT=8080
-TOKEN=<token from 4.2>
+# LOBBIES=Default:,Club:<password>     (unset = one open lobby "Default")
 MAX_ROOMS=12
 TURN_URLS=turn:game.malpy.de:3478?transport=udp,turn:game.malpy.de:3478?transport=tcp
 TURN_SECRET=<secret from 4.2>
@@ -239,7 +239,7 @@ when they join, so no TURN password is stored in the APK or in the page.
 
 ### 4.4 Caddy (your own installation; template only)
 
-A complete, commented Caddyfile for the case that Caddy runs on **another machine** and forwards to the relay on `streamhost` (192.168.178.170:8080) is [Docs/Caddyfile](Caddyfile); in that case the relay must listen on the LAN (`HOST=0.0.0.0`, not `127.0.0.1`) and port 8080 must be open to the Caddy machine only: it proxies everything (pages, scripts, the 3D car, the music, `/api/rooms`, the WebSockets) to the relay on `127.0.0.1:8080`, caches only `/vendor/` and `/media/`, and keeps the tokens out of the log. Add its site block to your existing Caddyfile (nothing here is installed or changed by this project); the short version is:
+A complete, commented Caddyfile for the case that Caddy runs on **another machine** and forwards to the relay on `streamhost` (192.168.178.170:8080) is [Docs/Caddyfile](Caddyfile); in that case the relay must listen on the LAN (`HOST=0.0.0.0`, not `127.0.0.1`) and port 8080 must be open to the Caddy machine only: it proxies everything (pages, scripts, the 3D car, the music, `/api/rooms`, the WebSockets) to the relay on `127.0.0.1:8080`, caches only `/vendor/` and `/media/`, and keeps the lobby passwords out of the log. Add its site block to your existing Caddyfile (nothing here is installed or changed by this project); the short version is:
 
 ```
 game.malpy.de {
@@ -296,8 +296,8 @@ for `game.malpy.de` (for example the files your Caddy manages) and restart cotur
 
 ### 4.6 Connect
 
-- **Viewer:** `https://game.malpy.de/?room=car1&token=<TOKEN>` (one tab per car, `car1`..`car4`).
-- **Phone app:** `wss://game.malpy.de/?room=car1&token=<TOKEN>`, then Start. Each phone uses its own room.
+- **Viewer:** `https://game.malpy.de/?room=car1` (add `&lobby=<Lobby>&password=<password>` for another lobby) (one tab per car, `car1`..`car4`).
+- **Phone app:** `wss://game.malpy.de/?lobby=Default&room=car1`, then Start. Each phone uses its own room.
 
 ### 4.7 Check that TURN works
 
@@ -324,7 +324,7 @@ for `game.malpy.de` (for example the files your Caddy manages) and restart cotur
 | `adb devices` shows `unauthorized` | Revoke USB debugging authorizations on the phone, replug, accept the prompt |
 | Gradle: "SDK location not found" | `local.properties` missing or wrong `sdk.dir` |
 | Gradle: "Dependency `stream-webrtc-android:1.3.8` not found" | Bump to the newest 1.3.x on Maven Central |
-| App cannot connect | Firewall/port forwarding, URL/token match, `ws://` for the plain LAN server, `wss://` behind Caddy |
+| App cannot connect | Firewall/port forwarding, URL (lobby, password) match, `ws://` for the plain LAN server, `wss://` behind Caddy |
 | `error: too many rooms` | More than `MAX_ROOMS` rooms active; close one or raise `MAX_ROOMS` |
 | `error: sender already connected` | Another phone already uses that `room=`; give each phone its own room |
 | Page loads but no video from 5G | Check `chrome://webrtc-internals`; if ICE fails, verify TURN ports/range are forwarded and `external-ip` in coturn is correct |

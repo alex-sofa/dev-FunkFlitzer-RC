@@ -152,7 +152,7 @@
 </div>
 <script src="control.js"></script>
 <script src="telemetry.js"></script>
-<script src="token.js"></script>
+<script src="login.js"></script>
 <script src="player.js"></script>
 <script src="startsound.js"></script>
 <script src="minimap.js"></script>
@@ -166,8 +166,8 @@ const rearVideo = document.getElementById('rear');
 const mirror = document.getElementById('mirror');
 
 const params = new URLSearchParams(location.search);
-const token = CockpitToken.current();   // from ?token= (then remembered in a cookie) or from the cookie
-document.getElementById('lobbyLink').href = CockpitToken.url('index.html', {}, token);
+const auth = CockpitLogin.current();   // { lobby, password } from the address (then remembered in cookies) or from the cookies
+document.getElementById('lobbyLink').href = CockpitLogin.url('index.html', {}, auth);
 // Rear view from a second sender: ?rear=car1-rear (another phone running the app in that room).
 // Its back camera looks backwards and is not mirrored, so the picture is flipped like a real mirror by default;
 // the phone's own front camera (same phone as the main picture) arrives already mirrored.
@@ -307,12 +307,12 @@ const mainLink = CockpitLink.createLink(params.get('room'), {
   onError(reason) {
     // Someone else was faster (online mode hands out the same free car to whoever connects first):
     // go back to the lobby, which looks for the next free car.
-    if (reason === 'bad token') CockpitToken.prompt({ missing: !token });
+    if (reason === 'bad password' || reason === 'unknown lobby') CockpitLogin.prompt({ reason });
     if (reason === 'receiver already connected') {
       const msg = document.getElementById('taken');
       msg.classList.add('open');
       if (params.get('from') === 'lobby') {
-        setTimeout(() => { location.href = CockpitToken.url('index.html', { auto: 'online' }, token); }, 1500);
+        setTimeout(() => { location.href = CockpitLogin.url('index.html', { auto: 'online' }, auth); }, 1500);
       }
     }
   },
@@ -339,7 +339,7 @@ const mainLink = CockpitLink.createLink(params.get('room'), {
     video.play().catch(() => {});
     startStats(link);
   },
-}, { token, name: () => PlayerName.get(1) });
+}, { auth, name: () => PlayerName.get(1) });
 
 // ---- optional second sender for the mirror: ?rear=ROOM ----
 if (rearRoom) {
@@ -347,7 +347,7 @@ if (rearRoom) {
     onStatus: (t) => { rearRoomStatus = `rear room ${rearRoom}: ${t}`; },
     onTeardown(link) { clearMirror(link); },
     onTrack(e, link) { showMirror(link, e.streams[0] || new MediaStream([e.track])); },
-  }, { token });
+  }, { auth });
 }
 
 function startStats(link) {
@@ -403,7 +403,7 @@ if (rearRoom) {
 }
 
 // Minimap: every car that reports a GPS fix, this one highlighted (key M hides it).
-Minimap.createMinimap({ el: document.getElementById('minimap'), token, mine: () => [params.get('room') || 'default'] });
+Minimap.createMinimap({ el: document.getElementById('minimap'), auth, mine: () => [params.get('room') || 'default'] });
 
 StartSound.play();   // start fanfare, once
 </script>

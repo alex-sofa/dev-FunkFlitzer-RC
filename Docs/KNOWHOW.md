@@ -18,7 +18,7 @@ Decisions and findings from planning, with the reasoning, so they are not re-der
 - coturn behind NAT needs `external-ip=<public IP>`. coturn is not native on Windows: use Ubuntu, WSL2 or Docker.
 - Use coturn `use-auth-secret` and let the relay mint short-lived credentials (`TURN_URLS`, `TURN_SECRET`, `TURN_TTL`); do not ship a fixed TURN password in the APK or page.
 - Home internet requirements: a real public IP (not CGNAT) and upload bandwidth. Worst case, 4 relayed streams at the 4 Mbps cap is about 16 Mbps upload (about 7 GB/hour). If the ISP uses CGNAT, a small VPS is the fallback.
-- WebRTC media is always encrypted (DTLS-SRTP); HTTPS/WSS protects signaling and the token and avoids mixed-content blocking in the browser.
+- WebRTC media is always encrypted (DTLS-SRTP); HTTPS/WSS protects signaling and the lobby password and avoids mixed-content blocking in the browser.
 
 ## Vehicle control hardware: conclusion
 

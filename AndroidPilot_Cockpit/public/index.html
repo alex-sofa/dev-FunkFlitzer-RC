@@ -57,6 +57,8 @@
   .chip { padding: 8px 22px; font-size: 13px; font-weight: 800; background: var(--panel); border: 1px solid var(--edge);
     clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); color: #aab3c0; }
   .chip b { color: var(--good); } .chip.bad b { color: var(--bad); }
+  button.chip { border: 1px solid var(--edge); cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+  button.chip b { color: var(--amber); }
   .chip.name { display: flex; align-items: center; gap: 10px; cursor: text; }
   .chip.name input { width: 6ch; padding: 0 0 1px; border: 0; border-bottom: 2px solid var(--amber); background: transparent; color: #fff;
     font: inherit; font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .12em; outline: none; }
@@ -136,6 +138,7 @@
 
 <header class="top">
   <div class="logo">COCKPIT<span>LOUNGE</span></div>
+  <button type="button" class="chip" id="lobbyChip" title="Change lobby">LOBBY</button>
   <div class="chip" id="relayChip">RELAY &hellip;</div>
   <label class="chip name">PLAYER
     <input id="playerName" maxlength="5" size="5" autocomplete="off" spellcheck="false" placeholder="NAME" aria-label="Player name, 5 characters at most">
@@ -183,13 +186,13 @@
 </main>
 <audio id="audio" preload="auto"></audio>
 
-<script src="token.js"></script>
 <script src="player.js"></script>
+<script src="login.js"></script>
 <script type="module" src="car3d.js"></script>
 <script src="lobbylogic.js"></script>
 <script>
 const params = new URLSearchParams(location.search);
-// Old links (/?room=car1&token=...) still open the cockpit directly.
+// Old links (/?room=car1) still open the cockpit directly.
 if (params.has('room')) location.replace('cockpit.html' + location.search);
 
 const DEMO = params.has('demo');   // ?demo shows made-up cars without a relay (for looking at the design)
@@ -207,7 +210,9 @@ nameInput.addEventListener('input', () => {
   PlayerName.set(1, c);
 });
 
-const token = CockpitToken.current();   // from ?token= (then remembered in a cookie) or from the cookie
+const auth = CockpitLogin.current();   // { lobby, password } from ?lobby= / ?password= (then remembered in cookies) or from the cookies
+// First visit of this browser: ask for the user name, the lobby (drop-down) and an optional password once.
+if (!DEMO && !CockpitLogin.isChosen()) CockpitLogin.prompt({ reason: 'first' });
 const L = LobbyLogic;
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -215,7 +220,10 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
 
-const pageUrl = (page, extra) => CockpitToken.url(page, extra, token);
+const pageUrl = (page, extra) => CockpitLogin.url(page, extra, auth);
+$('lobbyChip').innerHTML = 'LOBBY <b></b>';
+$('lobbyChip').querySelector('b').textContent = auth.lobby || 'Default';
+$('lobbyChip').onclick = () => CockpitLogin.prompt({ reason: 'change' });
 
 // ---- map: the cars sit at fixed spots of the traced map (x, y in the 1740 x 1002 map space) ----
 const MAP_W = 1740, MAP_H = 1002;
@@ -240,11 +248,12 @@ let waiting = false;     // online mode: waiting for a free car
 async function refresh() {
   if (DEMO) { rooms = DEMO_ROOMS; relayOk = true; render(); return; }
   try {
-    const r = await fetch('/api/rooms' + (token ? '?token=' + encodeURIComponent(token) : ''), { cache: 'no-store' });
-    if (r.status === 401) {
+    const r = await fetch('/api/rooms' + CockpitLogin.query(auth), { cache: 'no-store' });
+    if (r.status === 401 || r.status === 404) {
+      const unknown = r.status === 404;
       relayOk = false; rooms = [];
-      setRelayMsg(token ? 'Token not accepted' : 'Token missing');
-      CockpitToken.prompt({ missing: !token });    // asks once, stores the answer in the cookie and reloads
+      setRelayMsg(unknown ? 'Lobby not found' : 'Password not accepted');
+      CockpitLogin.prompt({ reason: unknown ? 'unknown lobby' : 'bad password' });    // asks, stores the answer in the cookies and reloads
     }
     else if (!r.ok) throw new Error('HTTP ' + r.status);
     else { rooms = (await r.json()).rooms || []; relayOk = true; setRelayMsg(''); }

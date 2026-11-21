@@ -5,7 +5,7 @@ const assert = require('assert');
 const http = require('http');
 const WebSocket = require('ws');
 
-process.env.TOKEN = '';
+delete process.env.LOBBIES;   // the default: one open lobby "Default"
 const { server, wss } = require('./server');
 
 const open = (room) => new Promise((resolve, reject) => {
@@ -101,7 +101,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const big = Buffer.alloc(200 * 1024, 1);
   for (let i = 0; i < 200; i++) { cam2.send(big, { binary: true }); if (i % 20 === 0) await wait(20); }
   await wait(300);
-  const rx = [...wss.clients].find((c) => c.room === 'slow' && c.role === 'receiver');
+  const rx = [...wss.clients].find((c) => c.room === 'Default/slow' && c.role === 'receiver');
   assert(rx.bufferedAmount < 2 * 1024 * 1024, `relay buffered ${rx.bufferedAmount} bytes for a stalled browser`);
   console.log('ok  stalled browser: frames dropped, relay buffer stays bounded (' + Math.round(rx.bufferedAmount / 1024) + ' KB)');
 

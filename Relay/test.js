@@ -1,18 +1,19 @@
 'use strict';
-// Smoke test: relay semantics, single-slot enforcement, token check, static serving.
+// Smoke test: relay semantics, single-slot enforcement, lobbies and passwords, static serving.
 const assert = require('assert');
 const http = require('http');
 const WebSocket = require('ws');
 
-process.env.TOKEN = 'secret';
+// Two lobbies: Default (open, the default) and Club (password "secret"). The helper open(password, room) joins the Club lobby.
+process.env.LOBBIES = 'Default:,Club:secret';
 process.env.MAX_ROOMS = '2';
 process.env.TURN_URLS = 'turn:turn.test:3478?transport=udp,turn:turn.test:3478?transport=tcp';
 process.env.TURN_SECRET = 'turnsecret';
 const crypto = require('crypto');
 const { server, wss } = require('./server');
 
-const open = (token, room) => new Promise((resolve, reject) => {
-  const q = [token && `token=${token}`, room && `room=${room}`].filter(Boolean).join('&');
+const open = (password, room, lobby = 'Club') => new Promise((resolve, reject) => {
+  const q = [`lobby=${encodeURIComponent(lobby)}`, password && `password=${password}`, room && `room=${room}`].filter(Boolean).join('&');
   const ws = new WebSocket(`ws://127.0.0.1:${server.address().port}/` + (q ? `?${q}` : ''));
   ws.inbox = [];
   ws.waiters = [];
@@ -58,10 +59,12 @@ const get = (path) => new Promise((res) => http.get(
   assert(/^bytes 0-9\/\d+$/.test(ranged.headers['content-range']));
   console.log('ok  Range requests answered with 206');
 
-  // bad token
+  // wrong password, unknown lobby
   const bad = await open('nope');
-  assert.strictEqual((await next(bad)).reason, 'bad token');
-  console.log('ok  bad token rejected');
+  assert.strictEqual((await next(bad)).reason, 'bad password');
+  const nolobby = await open('', 'x', 'Nowhere');
+  assert.strictEqual((await next(nolobby)).reason, 'unknown lobby');
+  console.log('ok  wrong password and unknown lobby rejected');
 
   // join + peer-joined fires for the sender when receiver arrives
   const sender = await open('secret');
@@ -131,17 +134,24 @@ const get = (path) => new Promise((res) => http.get(
   assert.strictEqual(carB.inbox.length, 0, 'other room saw nothing');
   console.log('ok  rooms are isolated');
 
-  // lobby API: token protected, reports who is in which room (carA has sender + receiver, carB only a sender)
-  assert.strictEqual((await get('/api/rooms')).status, 401);
-  assert.strictEqual((await get('/api/rooms?token=wrong')).status, 401);
-  const api = await get('/api/rooms?token=secret');
+  // lobby API: lobbies to choose from (no passwords in it), password protected room list per lobby
+  const lobbies = JSON.parse((await get('/api/lobbies')).body);
+  assert.strictEqual(lobbies.default, 'Default');
+  assert.deepStrictEqual(lobbies.lobbies, [{ name: 'Default', protected: false }, { name: 'Club', protected: true }]);
+  assert(!JSON.stringify(lobbies).includes('secret'), 'no password in /api/lobbies');
+  assert.strictEqual((await get('/api/rooms?lobby=Club')).status, 401);
+  assert.strictEqual((await get('/api/rooms?lobby=Club&password=wrong')).status, 401);
+  assert.strictEqual((await get('/api/rooms?lobby=Nowhere')).status, 404);
+  // the open Default lobby needs nothing and does not see the cars of the Club lobby
+  assert.deepStrictEqual(JSON.parse((await get('/api/rooms')).body).rooms, []);
+  const api = await get('/api/rooms?lobby=Club&password=secret');
   assert.strictEqual(api.status, 200);
   const listed = JSON.parse(api.body);
   assert.strictEqual(listed.maxRooms, 2);
   const byName = Object.fromEntries(listed.rooms.map((r) => [r.room, r]));
   assert.deepStrictEqual(byName.carA, { room: 'carA', sender: true, receiver: true, kind: 'webrtc', player: '', pos: null });
   assert.deepStrictEqual(byName.carB, { room: 'carB', sender: true, receiver: false, kind: 'webrtc', player: '', pos: null });
-  console.log('ok  /api/rooms lists rooms with sender/receiver state, needs the token');
+  console.log('ok  /api/lobbies, /api/rooms lists the rooms of one lobby with sender/receiver state, needs the lobby password');
 
   // GPS positions: only the sender can report, they show up in /api/rooms, bad values are ignored
   assert.strictEqual(byName.carA.pos, null, 'no position before the phone reports one');
@@ -150,7 +160,7 @@ const get = (path) => new Promise((res) => http.get(
   carB.send(JSON.stringify({ type: 'position', lat: 123, lon: 9 }));                     // out of range: ignored
   carB.send(JSON.stringify({ type: 'position', lat: 'x', lon: 9 }));                     // not a number: ignored
   await new Promise((r) => setTimeout(r, 150));
-  const withPos = Object.fromEntries(JSON.parse((await get('/api/rooms?token=secret')).body).rooms.map((r) => [r.room, r]));
+  const withPos = Object.fromEntries(JSON.parse((await get('/api/rooms?lobby=Club&password=secret')).body).rooms.map((r) => [r.room, r]));
   assert.strictEqual(withPos.carA.pos.lat, 47.65);
   assert.strictEqual(withPos.carA.pos.lon, 9.48);
   assert.strictEqual(withPos.carA.pos.acc, 5);
@@ -160,7 +170,7 @@ const get = (path) => new Promise((res) => http.get(
   console.log('ok  sender positions stored and listed, invalid or foreign ones ignored');
 
   // player names: at most 5 characters, cleaned, only the receiver sets it, cleared when it leaves
-  const players = async () => Object.fromEntries(JSON.parse((await get('/api/rooms?token=secret')).body).rooms.map((r) => [r.room, r.player]));
+  const players = async () => Object.fromEntries(JSON.parse((await get('/api/rooms?lobby=Club&password=secret')).body).rooms.map((r) => [r.room, r.player]));
   recvA.send(JSON.stringify({ type: 'name', name: 'alexander' }));
   await new Promise((r) => setTimeout(r, 100));
   assert.strictEqual((await players()).carA, 'ALEXA', 'upper case, cut to 5');
@@ -190,7 +200,13 @@ const get = (path) => new Promise((res) => http.get(
   assert.strictEqual((await next(badRoom)).reason, 'bad room name');
   console.log('ok  invalid room name rejected');
 
-  [sender, receiver2, extra, carA, carB, recvA, carC, badRoom].forEach((w) => w.close());
+  // lobbies are separate worlds: the same room name in the open Default lobby is another room (no clash with the Club's carA), each lobby counts its own rooms
+  const other = await open('', 'carA', 'Default');
+  assert.strictEqual((await joinedMsg(other, 'sender')).room, 'carA');
+  assert.deepStrictEqual(JSON.parse((await get('/api/rooms')).body).rooms.map((r) => r.room), ['carA']);
+  console.log('ok  lobbies are isolated');
+
+  [sender, receiver2, extra, carA, carB, recvA, carC, badRoom, other].forEach((w) => w.close());
   wss.close(); server.close();
   console.log('\nall signaling tests passed');
   process.exit(0);

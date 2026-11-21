@@ -158,7 +158,7 @@ class MainActivity : AppCompatActivity() {
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         urlInput = EditText(this).apply {
-            hint = "wss://game.malpy.de/?room=car1&token=..."
+            hint = "wss://game.malpy.de/?lobby=Default&room=car1"
             setSingleLine()
             setText(getPreferences(Context.MODE_PRIVATE).getString(PREF_URL, DEFAULT_URL))
         }
@@ -652,8 +652,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         // Key bumped from "server_url" so a URL saved by an older build does not hide the new default.
         private const val PREF_URL = "server_url_v2"
-        // LAN test defaults (streamhost). Replace with the wss://game.malpy.de URL and a real token for the internet.
-        private const val DEFAULT_URL = "ws://192.168.178.170:8080/?room=car1&token=demo1"
+        // LAN test defaults (streamhost, the open "Default" lobby). For a lobby with a password add &password=... ; for the internet use the wss://game.malpy.de URL.
+        private const val DEFAULT_URL = "ws://192.168.178.170:8080/?lobby=Default&room=car1"
         private const val PREF_PREVIEW = "preview_enabled"
         private const val PREF_EXPERIMENTAL_OLD = "experimental_camera" // boolean switch of the previous build
         private const val PREF_CAMERA_MODE = "camera_mode"

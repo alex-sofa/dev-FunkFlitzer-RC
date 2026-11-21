@@ -1,4 +1,4 @@
-// Runs every test-*.js of the web frontend (pure logic: control frames, lobby rules, minimap math, tokens, names, telemetry).
+// Runs every test-*.js of the web frontend (pure logic: control frames, lobby rules, minimap math, lobby login, names, telemetry).
 //   node test/run-all.js          (or: npm test, in AndroidPilot_Cockpit)
 // The relay's own tests (rooms, API, static serving) are in ../../Relay/test.js.
 const { spawnSync } = require('child_process');

@@ -7,7 +7,7 @@ frontend from [`../AndroidPilot_Cockpit/public`](../AndroidPilot_Cockpit/README.
 ```
 Relay/
 ├── server.js     the relay (WebSocket signaling, GET /api/rooms, static files with Range support)
-├── test.js       tests: rooms, token, TURN credentials, API, positions, player names, static serving
+├── test.js       tests: rooms, lobbies and passwords, TURN credentials, API, positions, player names, static serving
 ├── test-mjpeg.js tests: Wi-Fi camera senders (JPEG frames, control frames, status, backpressure)
 └── package.json
 ```
@@ -29,11 +29,11 @@ lists the `kind` of every car. A `{"type":"status","text":...}` message from the
 ```bash
 cd Relay
 npm install
-TOKEN=demo1 PORT=8080 npm start        # prints: signaling + receiver on http://0.0.0.0:8080 (token required), max 12 rooms, ...
+PORT=8080 npm start        # prints: signaling + receiver on http://0.0.0.0:8080, lobbies: Default (open), max 12 rooms per lobby, ...
 npm test
 ```
 
-Environment variables (`PORT`, `HOST`, `TOKEN`, `MAX_ROOMS`, `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL`, `PUBLIC_DIR`) and the
+Environment variables (`PORT`, `HOST`, `LOBBIES`, `MAX_ROOMS` (per lobby), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL`, `PUBLIC_DIR`) and the
 Windows / Ubuntu / systemd / Caddy / coturn setup are described in [Docs/SETUP.md](../Docs/SETUP.md).
 
 ## Rooms
@@ -41,13 +41,13 @@ Windows / Ubuntu / systemd / Caddy / coturn setup are described in [Docs/SETUP.m
 Every car is one room (`?room=car1`), a rear-view phone another (`car1-rear`). A room holds one **sender** (the phone) and one
 **receiver** (a browser). A room exists while somebody is in it; at most `MAX_ROOMS` (default 12) at once.
 
-## Messages (JSON over WebSocket, `ws(s)://host/?room=<name>&token=<TOKEN>`)
+## Messages (JSON over WebSocket, `ws(s)://host/?lobby=<Lobby>&room=<name>[&password=<password>]`; the lobby defaults to `Default`)
 
 | Direction | Message | Meaning |
 |---|---|---|
 | client -> relay | `{type:'join', role:'sender'\|'receiver', name?}` | join the room; receivers may give a player name (cleaned to at most 5 characters) |
 | relay -> client | `{type:'joined', role, room, iceServers}` | STUN plus short-lived TURN credentials |
-| relay -> client | `{type:'error', reason}` | `bad token`, `bad room name`, `too many rooms`, `<role> already connected` |
+| relay -> client | `{type:'error', reason}` | `bad password`, `unknown lobby`, `bad room name`, `too many rooms`, `<role> already connected` |
 | relay -> sender | `{type:'peer-joined'}` / both: `{type:'peer-left'}` | the other side arrived / left |
 | both | `offer`, `answer`, `candidate` | relayed to the other side of the room |
 | sender -> relay | `{type:'position', lat, lon, acc?, spd?, brg?}` | last GPS fix, stored per room (not relayed) |
@@ -55,6 +55,6 @@ Every car is one room (`?room=car1`), a rear-view phone another (`car1-rear`). A
 
 ## HTTP
 
-`GET /api/rooms?token=...` -> `{rooms: [{room, sender, receiver, player, pos}], maxRooms}`; `pos` is the last GPS fix
+`GET /api/lobbies` (no login) -> `{default, lobbies: [{name, protected}]}` for the drop-down; `GET /api/rooms?lobby=<Lobby>&password=...` -> `{rooms: [{room, sender, receiver, player, pos}], maxRooms}`; `pos` is the last GPS fix
 (`lat, lon, acc, spd, brg, age` in seconds) or `null`. The lobby uses it to find free cars, the minimap to draw all cars.
 Everything else is the static web frontend.

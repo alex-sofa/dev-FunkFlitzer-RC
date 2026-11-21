@@ -33,7 +33,7 @@ ESPPilot/
     ├── config.h          output pins, servo/ESC ranges, camera size/quality/fps, failsafe time
     ├── camera_pins.h     camera pin presets (ESP32-S3-EYE layout, XIAO ESP32S3 Sense, AI-Thinker ESP32-CAM) and that board's output pins
     ├── camsettings.h     live camera page (http://esppilot.local/cam): frame size, quality, fps cap, timing numbers, saved defaults
-    └── secrets.example.h copy to secrets.h (git-ignored): Wi-Fi, relay address, room, token, OTA password
+    └── secrets.example.h copy to secrets.h (git-ignored): Wi-Fi, relay address, lobby, room, OTA password
 
 ../Shared/esp/           shared with AndroidPilot_Bridge (PlatformIO library, see ../Shared/README.md):
                          protocol.h (6-byte control frame parser), webupdate.h (web updater page, http://esppilot.local/),
@@ -94,7 +94,7 @@ also feeds the servo, which causes brown-outs (the picture stops, the board rese
 ## Set up and flash
 
 1. `ESPPilot/src/secrets.example.h` → `ESPPilot/src/secrets.h` (git-ignored), fill in the Wi-Fi (2.4 GHz only), the **relay's address and
-   port**, its token, the **room** (the car's name in the lobby, e.g. `esp1`) and an OTA password.
+   port**, its **lobby** (the standard is `Default`, which needs no password; `RELAY_LOBBY`, `RELAY_PASSWORD`), the **room** (the car's name in the lobby, e.g. `esp1`) and an OTA password.
 2. Flash over USB: `pio run -e esp32s3cam -t upload` (the first build downloads the ESP32 toolchain). Boards with 16 MB flash or quad PSRAM:
    see the comments in `platformio.ini`.
 3. Serial monitor (`pio device monitor`) should show: `# camera ready`, `# Wi-Fi connected: <ip> ... OTA ready`,
@@ -148,7 +148,7 @@ No GPS, accelerometer or rear camera in this variant; the minimap legend shows t
 
 ## How it talks to the relay
 
-The board connects as the **sender** of its room: `ws://<relay>:<port>/?room=<room>&token=<token>` and sends
+The board connects as the **sender** of its room: `ws://<relay>:<port>/?lobby=<lobby>&room=<room>[&password=<password>]` and sends
 `{"type":"join","role":"sender","kind":"mjpeg"}`.
 
 | Direction | Message | Meaning |
@@ -240,7 +240,7 @@ Glass-to-glass delay is what you measure with the Cockpit's millisecond timer (`
 * OTA needs the password and is ignored while armed. Driving commands are only accepted as control frames from the relay's browser side.
 * `RELAY_TLS` uses `wss://` **without certificate checking** (the library default); fine on a home network behind your own Caddy, not a protection
   against an attacker in the middle.
-* Anyone with the relay's token can drive the car: use a long token before exposing the relay.
+* Anyone who can join the car's lobby can drive the car: give the lobby a password before exposing the relay (the `Default` lobby has none).
 
 ## Test plan (nothing here has run on hardware yet)
 

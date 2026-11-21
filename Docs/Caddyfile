@@ -22,7 +22,7 @@ game.malpy.de {
 	# Compression for text, scripts, JSON, SVG. Audio, images and the glb model are left alone (already compressed).
 	encode zstd gzip
 
-	# The tokens are in the URL (?token=...): never send the URL to other sites, and keep them out of the log (see "log" below).
+	# A lobby password may be in the URL (?password=...): never send the URL to other sites, and keep it out of the log (see "log" below).
 	header {
 		Referrer-Policy no-referrer
 		X-Content-Type-Options nosniff
@@ -35,7 +35,7 @@ game.malpy.de {
 	@heavy path /vendor/* /media/*
 	header @heavy Cache-Control "public, max-age=86400"
 
-	# The tokens must not end up in the access log.
+	# Lobby passwords must not end up in the access log.
 	log {
 		output file /var/log/caddy/game.malpy.de.log {
 			roll_size 10MiB
@@ -45,7 +45,7 @@ game.malpy.de {
 			wrap json
 			fields {
 				request>uri query {
-					delete token
+					delete password
 				}
 				request>headers>Authorization delete
 			}

@@ -31,7 +31,7 @@ The frame (`A5 seq steer throttle flags crc8`, CRC-8 poly 0x07), its reference v
   `&maxthr=40` caps the throttle at 40 %.
 * Firmware output limits (`STEER_RANGE_US`, `THROTTLE_RANGE_US` in `main.cpp`) are ±500 µs around 1500 µs (1000 to 2000 µs, the usable range
   of servo and ESC). For the first test on the car use a small throttle: the web page's `&maxthr=` cap or the phone's throttle limit.
-* Anyone who has the room token can view **and** drive. Use a long random token before exposing the relay to the internet.
+* Anyone who can join the lobby can view **and** drive. Give the lobby a password before exposing the relay to the internet (the standard `Default` lobby has none).
 
 ## Targets
 

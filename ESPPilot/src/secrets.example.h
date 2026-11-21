@@ -9,7 +9,9 @@
 #define RELAY_HOST "192.168.178.170"
 #define RELAY_PORT 8080
 // #define RELAY_TLS 1                        // 1 = wss:// (relay behind HTTPS, usually port 443)
-#define RELAY_TOKEN "demo1"                  // empty if the relay runs without a token. Letters and digits only.
+// The lobby this car joins on the relay (the standard is "Default") and its password. The Default lobby has no password: leave it empty.
+#define RELAY_LOBBY "Default"
+#define RELAY_PASSWORD ""
 
 // Room = the name of this car in the lobby. Letters, digits, - and _ (max 32), e.g. car1, car2, esp1.
 // The lobby treats rooms named "...-rear" as rear cameras, so do not end the name with -rear.

@@ -9,11 +9,11 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
 
 | Page | Purpose |
 |---|---|
-| `index.html` (open `/?token=...`) | **Lounge**: choose a mode, see which cars are online, music player |
+| `index.html` (open `/`) | **Lounge**: choose a mode, see which cars are online, music player |
 | `cockpit.html` | one car, full screen (the page described below) |
 | `split.html` | 2-4 cars on one screen, one player per car |
 
-* **Online:** the lobby asks the relay (`GET /api/rooms?token=...`) which cars exist. A car is a room that has a sender (the phone) and whose name does
+* **Online:** the lobby asks the relay (`GET /api/rooms?lobby=...&password=...`) which cars exist. A car is a room that has a sender (the phone) and whose name does
   not end in `-rear`; it is **free** while nobody receives from it. "Drive the next free car" opens the cockpit of the first free car (natural order
   car1, car2, car10) with control on and, if `<car>-rear` is online, with its rear view. If every car is taken the lobby waits and connects as soon as one frees up.
   If someone was faster, the relay refuses the second receiver ("receiver already connected"): the cockpit says so and returns to the lobby, which tries the next car.
@@ -29,22 +29,25 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
   shown. Hidden on narrow screens, paused while the tab is hidden; it turns also when the system has "reduce motion" on. **Credit:** the model is "Ferrari 458 Italia" by vicent091036
   from the three.js examples (three.js code: MIT). I could not verify the model's own license online (as far as I know Creative Commons Attribution): check it
   before publishing the site publicly; the credit line is shown under the car.
-* **Token:** the relay decides whether a token is needed. If it asks and the browser has none (or a wrong one), every page shows a prompt
-  ("Access token missing" / "not accepted"); the entry is stored in the cookie `cockpit_token` (one year) and the page reloads. `?token=...` in an
-  address is still accepted and is also stored, so links no longer need to carry the secret.
+* **Lobbies and login:** a **lobby** is a named group of cars on the relay; cars and players only see and reach the cars of their own lobby. The standard lobby is
+  `Default`, and it has **no password** (the relay owner can define more lobbies, each with an optional password: `LOBBIES` in the [Relay README](../Relay/README.md)).
+  The first visit of a browser shows a **login popup**: user name, lobby (drop-down of the relay's lobbies, `GET /api/lobbies`) and an optional password. The choice is stored
+  in the cookies `cockpit_lobby` and `cockpit_password` (one year) and the user name in the browser, and the button **LOBBY <name>** in the top bar opens the popup again to change
+  lobby. If the relay refuses ("Password not accepted", "Lobby not found") the popup returns. `?lobby=...&password=...` in an address is still accepted and stored; without
+  anything the relay's default lobby is used, so old links `/?room=car1` keep working. A car joins its lobby with `?lobby=<Lobby>&room=<car>` (phone app URL, ESPPilot `RELAY_LOBBY`).
 * **Start fanfare:** cockpit and splitscreen play `media/start.mp3` once when they open, then stay silent. If the browser blocks sound before the
   page was used, it plays once with the first click, touch or key press. If the file is missing nothing plays.
 * **Minimap** (bottom left of cockpit and splitscreen, key **M** hides it): every car with a GPS fix on a real map (OpenStreetMap tiles, darkened; needs
   internet in the browser). The cars you drive are amber, others are green (free) or red (in use). The view zooms to fit all cars. The positions come from the
   relay: a phone with the "Sensors" switch on also sends each fix over its signaling connection (`{type:'position', lat, lon, acc, spd, brg}`), the relay keeps the
-  last one per room and lists it in `GET /api/rooms` (`pos`, with its age in seconds; dropped when the phone leaves). Anybody with the token can see these
+  last one per room and lists it in `GET /api/rooms` (`pos`, with its age in seconds; dropped when the phone leaves). Anybody who can join the lobby can see these
   positions, like the video. Needs the new relay and app version.
 * **Player names:** up to 5 characters (upper case letters, digits, space . _ -). Enter yours in the lobby (top bar, remembered in the browser); in a
   splitscreen every player has a field in the help popup at the start (slot 1 = the lobby name). The browser tells the relay when it connects (`join` with
   `name`, later `{type:'name', name}`); the relay keeps it per room and lists it as `player` in `/api/rooms` until the player leaves. Lobby pins and the legend show it.
 * **Legend** next to the minimap: one row per car online (number, driver name or "free" / "in use" / "you", car name, speed when moving, dashed circle = no GPS fix);
   your cars first, in amber. It hides together with the map (key **M**).
-* Old links `/?room=car1&token=...` open the cockpit directly.
+* Old links `/?room=car1` open the cockpit directly (in the default lobby).
 * **Look:** a black-and-white night map traced roughly from the Lake Constance shore (Hagnau, Immenstaad, Markdorf, Friedrichshafen: lake, B31/B33, L207, railway)
   in `lobby-map.svg`, with the cars as map pins (green free, red in use, grey no phone; amber = the next free car, with a dashed route from "YOU"),
   event cards at the bottom and the radio at the top right. Car n sits at map spot n (`ANCHORS` in `index.html`); the default slots car1-car4 always show,
@@ -53,7 +56,7 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
 
 ## Cockpit page
 
-`cockpit.html` + `control.js` + `telemetry.js` + `link.js`, e.g. `/cockpit.html?room=car1&token=...`.
+`cockpit.html` + `control.js` + `telemetry.js` + `link.js`, e.g. `/cockpit.html?room=car1`.
 
 **Wi-Fi camera cars ([ESPPilot](../ESPPilot/README.md)):** when the relay announces `sender-info` kind `mjpeg`, `link.js` switches that car to JPEG frames:
 `mjpeg.js` draws only the newest decoded frame on a canvas (in the cockpit and in every splitscreen view), and the signaling socket itself becomes the
@@ -76,7 +79,7 @@ Driving: **W/A/S/D** or arrow keys, **Enter** arms, **Space** stops, **L** or **
 **Control inputs panel** (bottom centre, same width and style as the g-force panel): the state (armed / disarmed), steering and throttle in percent as bars around the centre
 (left / reverse in amber) and lights on/off. It shows what is actually being sent, so it stays at 0 until the car is armed.
 
-URL options: `room`, `token`, `timer=1`, `maxthr=40`, `help=1`, `rearflip=1`.
+URL options: `room`, `lobby`, `password`, `timer=1`, `maxthr=40`, `help=1`, `rearflip=1`.
 
 ## Phone app switches (all off by default, apply on next Start)
 
@@ -116,7 +119,7 @@ shows `rear  error: ...` in its debug panel, sends no rear track (so the Cockpit
 main picture continues.
 
 **Rear view from a second phone (works on any phone):** run the app on a second phone in its own room, mounted looking
-backwards (switches off except what you need), e.g. `ws://<relay>:8080/?room=car1-rear&token=...`, and open the Cockpit with
+backwards (switches off except what you need), e.g. `ws://<relay>:8080/?lobby=Default&room=car1-rear`, and open the Cockpit with
 `&rear=car1-rear`. The Cockpit then holds a second connection to that room and shows its picture in the mirror, flipped
 like a real mirror (a back camera is not mirrored; `&rearflip=0` turns the flip off). The status of that connection
 appears under the stats at the bottom right. The relay allows 4 rooms by default, so the car and its rear phone use two of them.

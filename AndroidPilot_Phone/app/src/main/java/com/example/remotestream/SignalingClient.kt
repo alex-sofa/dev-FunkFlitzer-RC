@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  *
  *   -> {"type":"join","role":"sender"}
  *   <- {"type":"joined"}                      accepted
- *   <- {"type":"error","reason":"..."}        e.g. role already taken, bad token
+ *   <- {"type":"error","reason":"..."}        e.g. role already taken, bad password, unknown lobby
  *   <- {"type":"peer-joined"}                 receiver is present -> create offer
  *   <- {"type":"peer-left"}
  *   -> {"type":"offer","sdp":"..."}           relayed to the receiver

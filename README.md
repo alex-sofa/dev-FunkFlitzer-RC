@@ -33,7 +33,7 @@ Common
 | `AndroidPilot_Bridge` | Runs on a D1 mini on the bench: USB link from the phone, Wi-Fi + OTA, web status and drive-test page (duty-cycle sliders); **not yet driven on the car** | [README](AndroidPilot_Bridge/README.md) (wiring, build, OTA, debug page) |
 | `ESPPilot` | Firmware written and compiled; **not run on hardware yet**; relay and Cockpit side tested with simulated cameras. Baseline board ESP32-S3; the AI-Thinker ESP32-CAM is supported for early tests (builds, untested) | [README](ESPPilot/README.md) (setup, delay tuning, test plan), [hardware](ESPPilot/hardware/README.md) (selected parts, wiring, power) |
 | `AndroidPilot_Cockpit` | Tested in the browser with simulated cars; unit tests for the logic | [README](AndroidPilot_Cockpit/README.md) |
-| `Relay` | Tested (rooms, token, TURN credentials, API, positions, names, static serving); runs on the LAN host | [README](Relay/README.md) |
+| `Relay` | Tested (rooms, lobbies and passwords, TURN credentials, API, positions, names, static serving); runs on the LAN host | [README](Relay/README.md) |
 | `Shared` | Frame definition with vectors checked by three test suites; ESP library built by both firmware projects | [README](Shared/README.md), [PROTOCOL](Shared/protocol/PROTOCOL.md) |
 | `Hardware_Docu` | Car received and measured (CH1 servo, CH2 ESC with BEC 5.8 V, CH3 logic level, 98 Hz / 1000-2000 µs); header pin order still to confirm with a meter | [README](Hardware_Docu/README.md) |
 | `Docs` | | [SETUP](Docs/SETUP.md) (install/deploy), [KNOWHOW](Docs/KNOWHOW.md) |
@@ -56,7 +56,7 @@ How the parts talk to each other:
 - Lobby with a music playlist (title, artist, next button) and a slowly rotating, draggable 3D show car: **Online** (next free car) and **Splitscreen** (2-4 players on one screen), player names, see the Cockpit README.
 - Cockpit page: GPS and accelerometer, control inputs, rear-view mirror, minimap of all cars with legend, keyboard/gamepad driving, latency timer, stats.
 - Remote control over a WebRTC data channel and USB serial to an ESP8266 (servo + ESC + lights).
-- Rooms (cars and rear-view phones), TURN credentials from the relay, token with cookie in the browser.
+- Rooms (cars and rear-view phones), TURN credentials from the relay, lobbies (the standard is "Default"; a lobby may have a password) chosen in a login popup (user name, lobby drop-down, optional password), remembered in cookies.
 
 ## Phone compatibility: what depends on the device
 
@@ -82,11 +82,11 @@ everywhere the app runs.
    ```
    cd Relay
    npm install
-   TOKEN=demo1 PORT=8080 npm start
+   PORT=8080 npm start
    ```
-2. Browser: open `http://<server-ip>:8080/?token=demo1` in Chrome/Edge (the lobby; the token is asked for and remembered if missing).
+2. Browser: open `http://<server-ip>:8080/` in Chrome/Edge (the lobby page; the first visit asks for a user name, the lobby and an optional password, and remembers them).
 3. Phone app: `cd AndroidPilot_Phone`, then `.\gradlew.bat installDebug` with a phone attached (or open that folder in Android Studio).
-   Enter `ws://<server-ip>:8080/?room=car1&token=demo1`, tap Start.
+   Enter `ws://<server-ip>:8080/?lobby=Default&room=car1`, tap Start.
 
 If Gradle can't find `io.getstream:stream-webrtc-android:1.3.8`, bump to the newest 1.3.x on Maven Central.
 

@@ -64,7 +64,7 @@
   <button id="helpOk">Got it</button>
 </div>
 
-<script src="token.js"></script>
+<script src="login.js"></script>
 <script src="player.js"></script>
 <script src="mjpeg.js"></script>
 <script src="startsound.js"></script>
@@ -74,8 +74,8 @@
 <script src="link.js"></script>
 <script>
 const params = new URLSearchParams(location.search);
-const token = CockpitToken.current();   // from ?token= (then remembered in a cookie) or from the cookie
-document.getElementById('lobby').href = CockpitToken.url('index.html', {}, token);
+const auth = CockpitLogin.current();   // { lobby, password } from the address (then remembered in cookies) or from the cookies
+document.getElementById('lobby').href = CockpitLogin.url('index.html', {}, auth);
 
 let rooms = (params.get('rooms') || 'car1,car2').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 4);
 while (rooms.length < 2) rooms.push('car' + (rooms.length + 1));
@@ -114,7 +114,7 @@ function makeView(room, i) {
   const link = CockpitLink.createLink(room, {
     onStatus: setState,
     onError(reason) {
-      if (reason === 'bad token') CockpitToken.prompt({ missing: !token });
+      if (reason === 'bad password' || reason === 'unknown lobby') CockpitLogin.prompt({ reason });
       if (reason === 'receiver already connected') setState('this car is already taken, retrying…');
     },
     onTeardown() { rc.detach(); video.srcObject = null; view.classList.remove('live'); mj.clear(); },
@@ -128,7 +128,7 @@ function makeView(room, i) {
       video.play().catch(() => {});
       view.classList.add('live');
     },
-  }, { token, name: nameOf });
+  }, { auth, name: nameOf });
   return { link, showTag };
 }
 const views = rooms.map(makeView);
@@ -168,7 +168,7 @@ addEventListener('keydown', (e) => {
 });
 
 // Minimap: every car with a GPS fix, the players' cars highlighted (key M hides it).
-Minimap.createMinimap({ el: document.getElementById('minimap'), token, mine: () => rooms });
+Minimap.createMinimap({ el: document.getElementById('minimap'), auth, mine: () => rooms });
 
 StartSound.play();   // start fanfare, once
 </script>

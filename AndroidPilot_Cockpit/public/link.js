@@ -3,18 +3,18 @@
 //
 //   const link = CockpitLink.createLink('car1', {
 //     onStatus(text)            human readable state
-//     onError(reason)           the relay refused us (e.g. 'receiver already connected', 'bad token')
+//     onError(reason)           the relay refused us (e.g. 'receiver already connected', 'bad password', 'unknown lobby')
 //     onTeardown(link)          connection to the sender ended (also called before a new offer)
 //     onTrack(event, link)      a remote track arrived
 //     onDataChannel(channel)    the sender opened a data channel ("control", "telemetry")
 //     onKind(kind)              'mjpeg' when the car is a Wi-Fi camera (ESPPilot), back to 'webrtc' when it leaves
 //     onFrame(arrayBuffer)      Wi-Fi camera only: one JPEG frame
-//   }, { token, name });     name: player name (string or function), shown in the minimap legend; link.setName() re-sends it
+//   }, { auth, name });     name: player name (string or function), shown in the minimap legend; link.setName() re-sends it
 (function (root) {
   'use strict';
 
   function createLink(room, hooks, opts) {
-    const token = (opts && opts.token) || '';
+    const auth = (opts && opts.auth) || {};   // { lobby, password } from CockpitLogin.current(); empty lobby = the relay's default
     // opts.name: the player name or a function returning it (read again on every (re)connect)
     const currentName = () => { const n = opts && opts.name; return typeof n === 'function' ? n() : (n || ''); };
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -34,7 +34,8 @@
 
     const q = new URLSearchParams();
     if (room) q.set('room', room);
-    if (token) q.set('token', token);
+    if (auth.lobby) q.set('lobby', auth.lobby);
+    if (auth.password) q.set('password', auth.password);
     const url = `${proto}://${location.host}/` + (q.toString() ? `?${q}` : '');
 
     function teardown() {
@@ -82,7 +83,7 @@
             break;
           case 'error':
             hooks.onStatus('server: ' + msg.reason);
-            if (msg.reason === 'bad token') link.closed = true;   // retrying with the same token cannot help
+            if (msg.reason === 'bad password' || msg.reason === 'unknown lobby') link.closed = true;   // retrying with the same login cannot help
             if (hooks.onError) hooks.onError(msg.reason);
             break;
           case 'peer-left': hooks.onStatus('sender left, waiting…'); teardown(); break;

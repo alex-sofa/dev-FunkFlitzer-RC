@@ -2,16 +2,19 @@
 // Signaling relay for up to MAX_ROOMS independent streams. Each room (a "car") holds
 // exactly one sender (the phone) and one receiver (browser).
 // Also serves the web frontend (lobby, cockpit, splitscreen) from ../AndroidPilot_Cockpit/public and
-// GET /api/rooms?token=... for the lobby.
+// GET /api/lobbies (the lobbies to choose from) and GET /api/rooms?lobby=...&password=... (the cars of one lobby).
 //
-//   PORT=8080 TOKEN=secret node server.js
+//   PORT=8080 node server.js                       (one open lobby "Default")
+//   PORT=8080 LOBBIES="Default:,Friends:secret" node server.js
 //
-// Clients connect with  ws(s)://host/?room=car1&token=secret   (room defaults to "default").
+// Clients connect with  ws(s)://host/?lobby=Default&room=car1[&password=secret]   (lobby defaults to Default, room to "default").
+// A lobby is a named group of cars: cars and players only see and reach the rooms of their own lobby. A lobby may have a password.
 //
 // Environment:
 //   PORT         listen port                                   (default 8080)
 //   HOST         bind address; use 127.0.0.1 behind Caddy      (default 0.0.0.0)
-//   TOKEN        shared secret clients must present            (default: none)
+//   LOBBIES      lobbies, comma separated, each name[:password]   (default "Default:" = one lobby without password;
+//                names: letters, digits, space, _ - (max 24); an empty password means open; not set in LOBBIES = refused)
 //   MAX_ROOMS    max simultaneously active rooms               (default 12: cars + their rear cameras)
 //   PUBLIC_DIR   folder with the web frontend                  (default ../AndroidPilot_Cockpit/public)
 //   STUN_URLS    comma-separated STUN urls                     (default Google STUN)
@@ -32,7 +35,27 @@ console.log = (...a) => rawLog(new Date().toISOString().slice(11, 23), ...a);
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const HOST = process.env.HOST || '0.0.0.0';
-const TOKEN = process.env.TOKEN || '';
+// ---- lobbies ---------------------------------------------------------------------------------------------------
+const LOBBY_RE = /^[A-Za-z0-9 _-]{1,24}$/;
+const LOBBIES = new Map();   // name -> password ('' = open)
+for (const part of (process.env.LOBBIES === undefined ? 'Default:' : process.env.LOBBIES).split(',')) {
+  const i = part.indexOf(':');
+  const name = (i < 0 ? part : part.slice(0, i)).trim();
+  if (LOBBY_RE.test(name)) LOBBIES.set(name, i < 0 ? '' : part.slice(i + 1));
+}
+if (!LOBBIES.size) LOBBIES.set('Default', '');
+const DEFAULT_LOBBY = LOBBIES.has('Default') ? 'Default' : [...LOBBIES.keys()][0];
+const sameSecret = (a, b) => crypto.timingSafeEqual(crypto.createHash('sha256').update(String(a)).digest(), crypto.createHash('sha256').update(String(b)).digest());
+
+/** The lobby named in a request (default lobby when none is given) and why it may not be entered (null = allowed). */
+function lobbyOf(params) {
+  const lobby = params.get('lobby') || DEFAULT_LOBBY;
+  if (!LOBBIES.has(lobby)) return { lobby, error: 'unknown lobby', status: 404 };
+  const pw = LOBBIES.get(lobby);
+  if (pw && !sameSecret(params.get('password') || '', pw)) return { lobby, error: 'bad password', status: 401 };
+  return { lobby, error: null, status: 200 };
+}
+const roomKey = (lobby, room) => lobby + '/' + room;
 const MAX_ROOMS = parseInt(process.env.MAX_ROOMS || '12', 10);
 const STUN_URLS = (process.env.STUN_URLS || 'stun:stun.l.google.com:19302').split(',').map((s) => s.trim()).filter(Boolean);
 const TURN_URLS = (process.env.TURN_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -83,14 +106,22 @@ const server = http.createServer((req, res) => {
 
   // Lobby data: which rooms exist and who is in them. Cars are the rooms with a sender; a car is free while it
   // has no receiver. (Names ending in "-rear" are rear-view cameras of the car with the same prefix.)
+  // The lobbies to choose from (names only, and whether a password is needed): no login needed, the lobby page shows them in a drop-down.
+  if (url.pathname === '/api/lobbies') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ default: DEFAULT_LOBBY, lobbies: [...LOBBIES].map(([name, pw]) => ({ name, protected: !!pw })) }));
+  }
+
   if (url.pathname === '/api/rooms') {
-    if (TOKEN && url.searchParams.get('token') !== TOKEN) {
-      res.writeHead(401, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ error: 'bad token' }));
+    const lb = lobbyOf(url.searchParams);
+    if (lb.error) {
+      res.writeHead(lb.status, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: lb.error }));
     }
     const now = Date.now();
-    const list = [...rooms].map(([room, r]) => ({
-      room, sender: !!r.sender, receiver: !!r.receiver,
+    const prefix = roomKey(lb.lobby, '');
+    const list = [...rooms].filter(([key]) => key.startsWith(prefix)).map(([key, r]) => ({
+      room: key.slice(prefix.length), sender: !!r.sender, receiver: !!r.receiver,
       kind: r.sender ? r.kind : null, // 'webrtc' (phone) or 'mjpeg' (Wi-Fi camera such as ESPPilot)
       player: r.player || '', // name of the person watching/driving (empty if none or not given)
       // last GPS fix the phone reported (null if none yet); age in seconds
@@ -143,15 +174,17 @@ function describeCandidate(c) {
 
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://localhost');
-  if (TOKEN && url.searchParams.get('token') !== TOKEN) {
-    send(ws, { type: 'error', reason: 'bad token' });
-    return ws.close(4401, 'bad token');
+  const lb = lobbyOf(url.searchParams);
+  if (lb.error) {
+    send(ws, { type: 'error', reason: lb.error });
+    return ws.close(lb.status === 404 ? 4404 : 4401, lb.error);
   }
   const roomName = url.searchParams.get('room') || 'default';
   if (!ROOM_RE.test(roomName)) {
     send(ws, { type: 'error', reason: 'bad room name' });
     return ws.close(4400, 'bad room');
   }
+  const key = roomKey(lb.lobby, roomName);   // rooms of different lobbies never meet, even with the same name
 
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
@@ -183,27 +216,27 @@ wss.on('connection', (ws, req) => {
         return send(ws, { type: 'error', reason: 'unknown role' });
       }
       if (ws.role) return; // already joined
-      let room = rooms.get(roomName);
+      let room = rooms.get(key);
       if (!room) {
-        if (rooms.size >= MAX_ROOMS) {
+        if ([...rooms.keys()].filter((k) => k.startsWith(roomKey(lb.lobby, ''))).length >= MAX_ROOMS) {
           send(ws, { type: 'error', reason: 'too many rooms' });
           return ws.close(4429, 'too many rooms');
         }
         room = { sender: null, receiver: null, kind: 'webrtc', pos: null, player: '' };
-        rooms.set(roomName, room);
+        rooms.set(key, room);
       }
       if (room[role]) {
         send(ws, { type: 'error', reason: `${role} already connected` });
         return ws.close(4409, 'role taken');
       }
       ws.role = role;
-      ws.room = roomName;
+      ws.room = key;
       room[role] = ws;
       if (role === 'receiver') room.player = cleanName(msg.name);
       // A sender is a phone (WebRTC, the default) or a Wi-Fi camera that streams JPEG frames over this socket ("mjpeg").
       if (role === 'sender') room.kind = msg.kind === 'mjpeg' ? 'mjpeg' : 'webrtc';
-      send(ws, { type: 'joined', role, room: roomName, iceServers: iceServers() });
-      console.log(`[+] ${roomName}: ${role} joined${role === 'sender' && room.kind === 'mjpeg' ? ' (mjpeg camera)' : ''}`);
+      send(ws, { type: 'joined', role, room: roomName, lobby: lb.lobby, iceServers: iceServers() });
+      console.log(`[+] ${key}: ${role} joined${role === 'sender' && room.kind === 'mjpeg' ? ' (mjpeg camera)' : ''}`);
 
       // The browser assumes a phone (WebRTC); for a Wi-Fi camera it is told, so it shows JPEG frames instead.
       if (room.sender && room.receiver && room.kind === 'mjpeg') send(room.receiver, { type: 'sender-info', kind: 'mjpeg' });
@@ -273,7 +306,7 @@ setInterval(() => {
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
     console.log(`signaling + receiver on http://${HOST}:${PORT}` +
-      `${TOKEN ? ' (token required)' : ''}, max ${MAX_ROOMS} rooms` +
+      `, lobbies: ${[...LOBBIES].map(([n, pw]) => n + (pw ? ' (password)' : ' (open)')).join(', ')}, max ${MAX_ROOMS} rooms per lobby` +
       `${TURN_URLS.length && TURN_SECRET ? ', TURN enabled' : ', no TURN'}`);
   });
 }

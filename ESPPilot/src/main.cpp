@@ -42,8 +42,12 @@
 #ifndef RELAY_TLS
 #define RELAY_TLS 0
 #endif
-#ifndef RELAY_TOKEN
-#define RELAY_TOKEN ""
+// The lobby the car joins ("Default" is the standard) and its password (empty = none: the default lobby has none).
+#ifndef RELAY_LOBBY
+#define RELAY_LOBBY "Default"
+#endif
+#ifndef RELAY_PASSWORD
+#define RELAY_PASSWORD ""
 #endif
 #ifndef ROOM
 #define ROOM "esp1"
@@ -375,8 +379,18 @@ void setup() {
   lastWifiBeginMs = millis();
   Serial.println("# Wi-Fi: connecting");
 
-  String path = String("/?room=") + ROOM;
-  if (sizeof(RELAY_TOKEN) > 1) path += String("&token=") + RELAY_TOKEN;
+  // Lobby names may contain spaces: percent-encode anything that is not a letter, digit, - or _ (the room name is already restricted to those).
+  auto enc = [](const char* v) {
+    String o;
+    for (const char* p = v; *p; p++) {
+      const char c = *p;
+      if (isalnum((unsigned char)c) || c == '-' || c == '_') o += c;
+      else { char b[4]; snprintf(b, sizeof(b), "%%%02X", (unsigned char)c); o += b; }
+    }
+    return o;
+  };
+  String path = String("/?lobby=") + enc(RELAY_LOBBY) + "&room=" + ROOM;
+  if (sizeof(RELAY_PASSWORD) > 1) path += String("&password=") + enc(RELAY_PASSWORD);
 #if RELAY_TLS
   ws.beginSSL(RELAY_HOST, RELAY_PORT, path.c_str());   // note: no certificate check (README)
 #else

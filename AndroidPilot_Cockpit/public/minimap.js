@@ -122,7 +122,7 @@
   .mmleg .sub { display: block; font-size: 9px; font-weight: 600; color: #9aa4b2; letter-spacing: .08em; }`;
 
   /**
-   * opts: { el, token, mine: () => [room names the player drives], interval }
+   * opts: { el, auth, mine: () => [room names the player drives], interval }
    * Returns { toggle, refresh }.
    */
   function createMinimap(opts) {
@@ -228,7 +228,7 @@
 
     async function refresh() {
       try {
-        const q = opts.token ? '?token=' + encodeURIComponent(opts.token) : '';
+        const q = CockpitLogin.query(opts.auth);
         const r = await fetch('/api/rooms' + q, { cache: 'no-store' });
         if (r.ok) rooms = (await r.json()).rooms || [];
       } catch { /* keep the last picture */ }
