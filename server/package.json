@@ -1,0 +1,14 @@
+{
+  "name": "remotestream-signaling",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WebSocket signaling relay + static browser receiver (1 sender <-> 1 receiver)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

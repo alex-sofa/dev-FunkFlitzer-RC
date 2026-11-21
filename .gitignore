@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+server/node_modules/
+
+# built APKs (baseline copy is kept locally, see BASELINE.md)
+*.apk
+baseline/*.apk

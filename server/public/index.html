@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RemoteStream Receiver</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0d10; color: #d7dde5;
+    font: 14px/1.4 system-ui, sans-serif; }
+  #wrap { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; }
+  video { max-width: 100%; max-height: 100%; background: #000; }
+  #hud { position: absolute; top: 8px; left: 8px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.6); font: 12px/1.5 ui-monospace, monospace; white-space: pre; }
+  #status { color: #8fb8ff; }
+  /* Glass-to-glass latency timer: film this screen with the phone, then photograph screen + video together. */
+  #timer { position: absolute; top: 8px; right: 8px; padding: 6px 14px; border-radius: 6px;
+    background: #000; color: #fff; font: 700 56px/1 ui-monospace, monospace;
+    font-variant-numeric: tabular-nums; letter-spacing: 1px; display: none; }
+  body.timer #timer { display: block; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <video id="v" autoplay muted playsinline></video>
+  <div id="hud"><span id="status">connecting…</span>
+<span id="stats"></span></div>
+  <div id="timer">0.000</div>
+</div>
+<script>
+const statusEl = document.getElementById('status');
+const statsEl = document.getElementById('stats');
+const video = document.getElementById('v');
+
+const params = new URLSearchParams(location.search);
+const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+const wsParams = new URLSearchParams();
+if (params.get('room')) wsParams.set('room', params.get('room'));
+if (params.get('token')) wsParams.set('token', params.get('token'));
+const wsQuery = wsParams.toString();
+const wsUrl = `${proto}://${location.host}/` + (wsQuery ? `?${wsQuery}` : '');
+
+let iceServers = [{ urls: 'stun:stun.l.google.com:19302' }]; // replaced by the relay's list on join
+let pc = null;
+let ws = null;
+let statsTimer = null;
+let prev = { bytes: 0, ts: 0, decodeTime: 0, frames: 0 };
+
+function setStatus(t) { statusEl.textContent = t; }
+
+// Per-frame "arrived -> displayed" time (smoothed), from requestVideoFrameCallback metadata.
+let displayMs = 0;
+if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+  const onFrame = (now, md) => {
+    if (md.receiveTime && md.presentationTime) {
+      const d = md.presentationTime - md.receiveTime;
+      if (d >= 0 && d < 1000) displayMs = displayMs ? displayMs * 0.95 + d * 0.05 : d;
+    }
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+}
+
+// Millisecond timer for glass-to-glass latency measurements: seconds.milliseconds since page load,
+// repainted every display frame (resolution = one monitor refresh, ~16.7 ms at 60 Hz).
+// Show with ?timer=1 or toggle with the T key.
+const timerEl = document.getElementById('timer');
+const t0 = performance.now();
+(function tick() {
+  const ms = Math.floor(performance.now() - t0);
+  timerEl.textContent = `${Math.floor(ms / 1000) % 1000}.${String(ms % 1000).padStart(3, '0')}`;
+  requestAnimationFrame(tick);
+})();
+if (params.get('timer')) document.body.classList.add('timer');
+addEventListener('keydown', (e) => { if (e.key === 't' || e.key === 'T') document.body.classList.toggle('timer'); });
+
+function connect() {
+  ws = new WebSocket(wsUrl);
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'join', role: 'receiver' }));
+  ws.onclose = () => { setStatus('signaling closed, retrying…'); teardown(); setTimeout(connect, 2000); };
+  ws.onmessage = async (ev) => {
+    const msg = JSON.parse(ev.data);
+    switch (msg.type) {
+      case 'joined':
+        if (Array.isArray(msg.iceServers)) iceServers = msg.iceServers;
+        setStatus(`room ${msg.room}: waiting for sender…`);
+        break;
+      case 'error': setStatus('server: ' + msg.reason); break;
+      case 'peer-left': setStatus('sender left, waiting…'); teardown(); break;
+      case 'offer': await onOffer(msg); break;
+      case 'candidate':
+        if (pc) try { await pc.addIceCandidate({ candidate: msg.candidate, sdpMid: msg.sdpMid, sdpMLineIndex: msg.sdpMLineIndex }); } catch (e) { console.warn(e); }
+        break;
+    }
+  };
+}
+
+function teardown() {
+  clearInterval(statsTimer);
+  if (pc) { pc.close(); pc = null; }
+  video.srcObject = null;
+  statsEl.textContent = '';
+}
+
+async function onOffer(msg) {
+  teardown();
+  pc = new RTCPeerConnection({ iceServers });
+
+  pc.onicecandidate = (e) => {
+    if (e.candidate) ws.send(JSON.stringify({
+      type: 'candidate', candidate: e.candidate.candidate,
+      sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex }));
+  };
+  pc.onconnectionstatechange = () => setStatus('peer: ' + pc.connectionState);
+
+  pc.ontrack = (e) => {
+    // Lowest-latency playout: ask the browser to keep the jitter buffer as small as it can.
+    // (Chrome/Edge; harmless no-ops elsewhere.) Trade-off: more visible glitches on lossy links.
+    try { e.receiver.jitterBufferTarget = 0; } catch {}
+    try { e.receiver.playoutDelayHint = 0; } catch {}
+    video.srcObject = e.streams[0] || new MediaStream([e.track]);
+    video.play().catch(() => {});
+    startStats(e.receiver);
+  };
+
+  await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  ws.send(JSON.stringify({ type: 'answer', sdp: answer.sdp }));
+}
+
+function startStats() {
+  prev = { bytes: 0, ts: 0, decodeTime: 0, frames: 0 };
+  statsTimer = setInterval(async () => {
+    if (!pc) return;
+    const report = await pc.getStats();
+    let line = '';
+    let rttLine = '';
+    const codecs = {};
+    report.forEach(r => { if (r.type === 'codec') codecs[r.id] = r.mimeType; });
+    report.forEach(r => {
+      if (r.type === 'inbound-rtp' && r.kind === 'video') {
+        const dt = prev.ts ? (r.timestamp - prev.ts) : 0;
+        const kbps = dt ? (r.bytesReceived - prev.bytes) * 8 / dt : 0;
+        const dFrames = r.framesDecoded - prev.frames;
+        const decMs = dFrames > 0 ? (r.totalDecodeTime - prev.decodeTime) / dFrames * 1000 : 0;
+        const jbFrames = r.jitterBufferEmittedCount || 0;
+        const jbMs = jbFrames > 0 ? r.jitterBufferDelay / jbFrames * 1000 : 0;
+        line += `${(codecs[r.codecId] || '').replace('video/', '')}  ${r.frameWidth}x${r.frameHeight} @ ${(r.framesPerSecond || 0).toFixed(0)} fps\n`;
+        line += `${kbps.toFixed(0)} kbps   jitter-buffer ${jbMs.toFixed(0)} ms   decode ${decMs.toFixed(1)} ms\n`;
+        line += `lost ${r.packetsLost}   freezes ${r.freezeCount || 0}\n`;
+        // Chrome-only: average time from the first RTP packet of a frame until it is decoded
+        // (includes the jitter buffer), and the live "frame arrived -> shown on screen" time.
+        const procMs = r.framesDecoded > 0 && r.totalProcessingDelay ? r.totalProcessingDelay / r.framesDecoded * 1000 : 0;
+        line += `first-packet->decoded ${procMs.toFixed(0)} ms   arrived->displayed ${displayMs.toFixed(0)} ms\n`;
+        prev = { bytes: r.bytesReceived, ts: r.timestamp, decodeTime: r.totalDecodeTime, frames: r.framesDecoded };
+      }
+      if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') {
+        rttLine = `RTT ${(r.currentRoundTripTime * 1000).toFixed(0)} ms`;
+      }
+    });
+    statsEl.textContent = '\n' + line + rttLine;
+  }, 1000);
+}
+
+connect();
+</script>
+</body>
+</html>
