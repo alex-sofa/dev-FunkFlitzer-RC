@@ -153,6 +153,8 @@
 <script src="control.js"></script>
 <script src="telemetry.js"></script>
 <script src="login.js"></script>
+<script src="trackview.js"></script>
+<script src="trackui.js"></script>
 <script src="player.js"></script>
 <script src="startsound.js"></script>
 <script src="minimap.js"></script>
@@ -167,6 +169,7 @@ const mirror = document.getElementById('mirror');
 
 const params = new URLSearchParams(location.search);
 const auth = CockpitLogin.current();   // { lobby, password } from the address (then remembered in cookies) or from the cookies
+TrackUI.mount({ auth, side: 'right', top: 120 });   // picture-in-picture of the lobby's track cameras (button appears when there is one)
 document.getElementById('lobbyLink').href = CockpitLogin.url('index.html', {}, auth);
 // Rear view from a second sender: ?rear=car1-rear (another phone running the app in that room).
 // Its back camera looks backwards and is not mirrored, so the picture is flipped like a real mirror by default;

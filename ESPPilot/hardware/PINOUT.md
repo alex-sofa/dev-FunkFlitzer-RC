@@ -52,7 +52,8 @@ yet; the layout is the one in `camera_pins.h` (ESP32-S3-EYE), which many boards 
 | GPIO41 | `DRIVE_INA` | MX1919 INA1 + INA2 (pins 2 + 6, tied together) | 1 kohm in series, at the ESP end |
 | GPIO42 | `DRIVE_INB` | MX1919 INB1 + INB2 (pins 3 + 7, tied together) | 1 kohm in series, at the ESP end |
 | GPIO38 | `LED_A` | LED cathode pad (low side) | direct |
-| GPIO39 | `LED_B` | LED cathode pad (low side) | direct |
+| GPIO39 | `LED_B` | **not used any more** (set to -1): nothing to solder here, the board's own RGB LED on GPIO48 is the second LED | none |
+| GPIO48 | `LED_RGB` | on-board RGB LED (WS2812, Freenove board): shows white while the LED switch is on (lights button, /drive LEDs) | none |
 | GPIO1 | `SHUNT_VOLTAGE` | analog pad of the R050 shunt (RC low-pass already on the car board) | direct (ADC1) |
 | GPIO2 | battery | pad of the battery voltage divider (1.639 V at 8.1 V) | direct (ADC1) |
 | 5V | power | 5 V output of the buck converter (or the board's 5V / VBUS pad) | 470 to 1000 uF across the buck output |

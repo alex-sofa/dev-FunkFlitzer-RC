@@ -2,7 +2,8 @@
 // Signaling relay for up to MAX_ROOMS independent streams. Each room (a "car") holds
 // exactly one sender (the phone) and one receiver (browser).
 // Also serves the web frontend (lobby, cockpit, splitscreen) from ../AndroidPilot_Cockpit/public and
-// GET /api/lobbies (the lobbies to choose from) and GET /api/rooms?lobby=...&password=... (the cars of one lobby).
+// GET /api/lobbies (the lobbies to choose from), GET /api/rooms?lobby=...&password=... (the cars of one lobby) and
+// GET /api/tracks?lobby=...&password=... (the track cameras of one lobby).
 //
 //   PORT=8080 node server.js                       (one open lobby "Default")
 //   PORT=8080 LOBBIES="Default:,Friends:secret" node server.js
@@ -10,16 +11,22 @@
 // Clients connect with  ws(s)://host/?lobby=Default&room=car1[&password=secret]   (lobby defaults to Default, room to "default").
 // A lobby is a named group of cars: cars and players only see and reach the rooms of their own lobby. A lobby may have a password.
 //
+// TRACK CAMERAS (one stream, many viewers): a phone that films the track connects with  ws(s)://host/?lobby=Default&track=Turn3  (no password needed:
+// a track camera only has to name an existing lobby) and sends H.264 frames as binary messages; viewers connect with  ?lobby=..&password=..&watch=Turn3
+// and receive the same frames. The relay only forwards (it does not decode): see the frame format below.
+//
 // Environment:
 //   PORT         listen port                                   (default 8080)
 //   HOST         bind address; use 127.0.0.1 behind Caddy      (default 0.0.0.0)
 //   LOBBIES      lobbies, comma separated, each name[:password]   (default "Default:" = one lobby without password;
 //                names: letters, digits, space, _ - (max 24); an empty password means open; not set in LOBBIES = refused)
 //   MAX_ROOMS    max simultaneously active rooms               (default 12: cars + their rear cameras)
+//   MAX_TRACKS   max track cameras per lobby                      (default 4)
+//   MAX_VIEWERS  max viewers per track camera                      (default 20)
 //   PUBLIC_DIR   folder with the web frontend                  (default ../AndroidPilot_Cockpit/public)
 //   STUN_URLS    comma-separated STUN urls                     (default Google STUN)
 //   TURN_URLS    comma-separated TURN urls, e.g.
-//                turn:game.malpy.de:3478?transport=udp,turn:game.malpy.de:3478?transport=tcp
+//                turn:flitzer-turn.malpy.de:3478?transport=udp,turn:flitzer-turn.malpy.de:3478?transport=tcp
 //   TURN_SECRET  coturn static-auth-secret; the relay mints short-lived credentials from it
 //   TURN_TTL     credential lifetime in seconds                (default 86400)
 
@@ -27,6 +34,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const dgram = require('dgram');
 const { WebSocketServer } = require('ws');
 
 // Timestamp every log line (helps correlate with the phone's logcat).
@@ -56,6 +64,17 @@ function lobbyOf(params) {
   return { lobby, error: null, status: 200 };
 }
 const roomKey = (lobby, room) => lobby + '/' + room;
+
+// ---- track cameras ----------------------------------------------------------------------------------------------
+// Frame (binary WebSocket message, camera -> relay -> every viewer):  byte 0: 1 = key frame (starts with SPS + PPS), 0 = delta frame;
+// bytes 1-8: capture time in microseconds, unsigned 64 bit big endian; the rest: one H.264 access unit in Annex B form (start codes).
+// Text messages are JSON: camera -> relay {type:'info', width, height, fps}; relay -> camera {type:'joined'|'viewers', count};
+// relay -> viewer {type:'joined', name, width, height, fps} and {type:'track-left'}.
+const MAX_TRACKS = parseInt(process.env.MAX_TRACKS || '4', 10);              // track cameras per lobby
+const MAX_VIEWERS = parseInt(process.env.MAX_VIEWERS || '20', 10);           // viewers per track camera
+const MAX_TRACK_FRAME = 512 * 1024;                                          // bigger frames are dropped
+const VIEWER_BACKLOG = 1024 * 1024;                                          // a viewer with more unsent data skips frames until the next key frame
+const tracks = new Map(); // roomKey(lobby, name) -> { name, lobby, sender, viewers: Set, info, lastKey, frames, since }
 const MAX_ROOMS = parseInt(process.env.MAX_ROOMS || '12', 10);
 const STUN_URLS = (process.env.STUN_URLS || 'stun:stun.l.google.com:19302').split(',').map((s) => s.trim()).filter(Boolean);
 const TURN_URLS = (process.env.TURN_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -112,6 +131,21 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify({ default: DEFAULT_LOBBY, lobbies: [...LOBBIES].map(([name, pw]) => ({ name, protected: !!pw })) }));
   }
 
+  if (url.pathname === '/api/tracks') {
+    const lb = lobbyOf(url.searchParams);
+    if (lb.error) {
+      res.writeHead(lb.status, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: lb.error }));
+    }
+    const prefix = roomKey(lb.lobby, '');
+    const list = [...tracks].filter(([key]) => key.startsWith(prefix)).map(([key, t]) => ({
+      name: key.slice(prefix.length), viewers: t.viewers.size, width: t.info.width, height: t.info.height, fps: t.info.fps,
+      age: Math.round((Date.now() - t.since) / 1000),
+    }));
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ tracks: list, maxViewers: MAX_VIEWERS }));
+  }
+
   if (url.pathname === '/api/rooms') {
     const lb = lobbyOf(url.searchParams);
     if (lb.error) {
@@ -148,6 +182,61 @@ const rooms = new Map(); // name -> { sender, receiver, kind, pos, player }
 // Wi-Fi camera senders (ESPPilot, kind "mjpeg") send each JPEG frame as one binary message. If the browser's socket has
 // this much unsent data a frame is dropped instead of queued: the picture stays current, the delay does not grow.
 const MAX_BUFFERED_BYTES = 512 * 1024;
+
+// ---- UDP video from Wi-Fi cameras ----------------------------------------------------------------------------------
+// TCP is a poor fit for a camera's video over Wi-Fi: its small window and the round trip (tens of milliseconds on Wi-Fi) cap the rate at about
+// 1 Mbit/s, and a lost packet stalls everything behind it. So an "mjpeg" sender gets a random key in its `joined` message (udpKey) and may send
+// its JPEG frames as UDP datagrams to the same port number instead of WebSocket messages (control frames and the status line stay on the WebSocket).
+//   datagram = key (8 bytes) | frame id (u16 BE) | fragment index (u8) | fragment count (u8) | up to 1400 bytes of the JPEG
+// A frame is forwarded to the browser (as the same binary message as before) when all its fragments are in; a frame that is still incomplete
+// when a newer one starts is dropped (every JPEG stands alone, so a lost fragment costs one frame). Datagrams are accepted from the address
+// that sent the first one for that key.
+const UDP_HEADER = 12;
+const udpKeys = new Map();   // key (hex) -> room
+let udpSocket = null;
+
+function newUdpKey(room) {
+  dropUdpKey(room);
+  const key = crypto.randomBytes(8).toString('hex');
+  room.udpKey = key; room.udpFrom = null; room.asm = null;
+  udpKeys.set(key, room);
+  return key;
+}
+function dropUdpKey(room) {
+  if (room.udpKey) udpKeys.delete(room.udpKey);
+  room.udpKey = null; room.udpFrom = null; room.asm = null;
+}
+
+function onUdp(msg, rinfo) {
+  if (msg.length <= UDP_HEADER) return;
+  const room = udpKeys.get(msg.toString('hex', 0, 8));
+  if (!room || !room.sender) return;
+  const from = rinfo.address + ':' + rinfo.port;
+  if (!room.udpFrom) room.udpFrom = from; else if (room.udpFrom !== from) return;
+  room.sender.isAlive = true;   // a camera that sends video is alive
+  const id = msg.readUInt16BE(8), idx = msg[10], count = msg[11];
+  if (!count || idx >= count) return;
+  let a = room.asm;
+  if (!a || a.id !== id) {
+    if (a && ((id - a.id) & 0xffff) >= 0x8000) return;   // an older frame: ignore
+    a = room.asm = { id, count, got: 0, parts: new Array(count), bytes: 0 };
+  }
+  if (a.done || a.count !== count || a.parts[idx]) return;
+  a.parts[idx] = msg.subarray(UDP_HEADER);
+  a.got++; a.bytes += msg.length - UDP_HEADER;
+  if (a.got < a.count) return;
+  room.asm = { id, count, got: count, parts: [], bytes: 0, done: true };   // keeps the id: late fragments of this frame do not start it again
+  const rx = room.receiver;
+  if (rx && rx.readyState === rx.OPEN && rx.bufferedAmount < MAX_BUFFERED_BYTES) rx.send(Buffer.concat(a.parts), { binary: true });
+}
+
+function startUdp(port, host) {
+  if (udpSocket) return;
+  const s = dgram.createSocket({ type: 'udp4', reuseAddr: false });
+  s.on('message', onUdp);
+  s.on('error', (e) => { console.log('UDP video disabled: ' + e.message); try { s.close(); } catch { /* closed */ } if (udpSocket === s) udpSocket = null; });
+  s.bind(port, host === '::' ? '0.0.0.0' : host, () => { udpSocket = s; console.log(`UDP video on port ${port}`); });
+}
 // Binary messages from the browser to the camera are control frames (6 bytes); allow a little slack, nothing big.
 const MAX_CONTROL_BYTES = 64;
 
@@ -172,13 +261,83 @@ function describeCandidate(c) {
   return `${(f[2] || '?').toLowerCase()} ${typ} ${addr.endsWith('.local') ? 'mDNS-name' : addr}`;
 }
 
+/** A track camera connects: no password (the lobby only has to exist). */
+function trackCameraConnected(ws, url) {
+  const lobby = url.searchParams.get('lobby') || DEFAULT_LOBBY;
+  const name = url.searchParams.get('track');
+  if (!LOBBIES.has(lobby)) { send(ws, { type: 'error', reason: 'unknown lobby' }); return ws.close(4404, 'unknown lobby'); }
+  if (!ROOM_RE.test(name)) { send(ws, { type: 'error', reason: 'bad track name' }); return ws.close(4400, 'bad track name'); }
+  const key = roomKey(lobby, name);
+  const prefix = roomKey(lobby, '');
+  if (tracks.has(key)) { send(ws, { type: 'error', reason: 'track camera already connected' }); return ws.close(4409, 'taken'); }
+  if ([...tracks.keys()].filter((k) => k.startsWith(prefix)).length >= MAX_TRACKS) {
+    send(ws, { type: 'error', reason: 'too many track cameras' });
+    return ws.close(4429, 'too many');
+  }
+  const t = { name, lobby, sender: ws, viewers: new Set(), info: { width: 0, height: 0, fps: 0 }, lastKey: null, frames: 0, since: Date.now() };
+  tracks.set(key, t);
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+  send(ws, { type: 'joined', role: 'track', name, lobby, count: 0 });
+  console.log(`[+] track ${key}: camera joined`);
+
+  ws.on('message', (raw, isBinary) => {
+    if (!isBinary) {
+      let msg; try { msg = JSON.parse(raw.toString()); } catch { return; }
+      if (msg.type === 'info') {
+        const n = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(8192, Math.round(Number(v)))) : 0);
+        t.info = { width: n(msg.width), height: n(msg.height), fps: n(msg.fps) };
+        for (const v of t.viewers) send(v, { type: 'joined', name, lobby, ...t.info });
+      }
+      return;
+    }
+    if (raw.length < 10 || raw.length > MAX_TRACK_FRAME) return;   // header only, or too big
+    const isKey = raw[0] === 1;
+    t.frames++;
+    if (isKey) t.lastKey = raw;                                    // a new viewer starts at the latest key frame
+    for (const v of t.viewers) {
+      if (v.readyState !== v.OPEN) continue;
+      if (v.bufferedAmount > VIEWER_BACKLOG) { v.needKey = true; continue; }   // slow viewer: skip, resume at the next key frame
+      if (v.needKey && !isKey) continue;
+      v.needKey = false;
+      v.send(raw, { binary: true });
+    }
+  });
+  ws.on('close', () => {
+    if (tracks.get(key) === t) tracks.delete(key);
+    for (const v of t.viewers) { send(v, { type: 'track-left' }); v.close(1000, 'track camera left'); }
+    console.log(`[-] track ${key}: camera left`);
+  });
+}
+
+/** A viewer watches one track camera of its lobby (the lobby password was checked by the caller). */
+function trackViewerConnected(ws, lobby, name) {
+  const t = tracks.get(roomKey(lobby, name));
+  if (!t) { send(ws, { type: 'error', reason: 'no such track camera' }); return ws.close(4404, 'no such track'); }
+  if (t.viewers.size >= MAX_VIEWERS) { send(ws, { type: 'error', reason: 'too many viewers' }); return ws.close(4429, 'too many viewers'); }
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.needKey = false;
+  t.viewers.add(ws);
+  send(ws, { type: 'joined', name, lobby, ...t.info });
+  send(t.sender, { type: 'viewers', count: t.viewers.size });
+  if (t.lastKey) ws.send(t.lastKey, { binary: true });
+  ws.on('message', () => {});   // viewers send nothing
+  ws.on('close', () => {
+    t.viewers.delete(ws);
+    send(t.sender, { type: 'viewers', count: t.viewers.size });
+  });
+}
+
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.searchParams.has('track')) return trackCameraConnected(ws, url);
   const lb = lobbyOf(url.searchParams);
   if (lb.error) {
     send(ws, { type: 'error', reason: lb.error });
     return ws.close(lb.status === 404 ? 4404 : 4401, lb.error);
   }
+  if (url.searchParams.has('watch')) return trackViewerConnected(ws, lb.lobby, url.searchParams.get('watch'));
   const roomName = url.searchParams.get('room') || 'default';
   if (!ROOM_RE.test(roomName)) {
     send(ws, { type: 'error', reason: 'bad room name' });
@@ -192,6 +351,7 @@ wss.on('connection', (ws, req) => {
   ws.room = null;
 
   ws.on('message', (raw, isBinary) => {
+    ws.isAlive = true;   // any message proves the peer is alive: a camera that is busy sending frames may answer a ping late
     // Binary messages only exist between a Wi-Fi camera (sender, kind "mjpeg") and its browser:
     //   camera -> browser: one JPEG frame per message;   browser -> camera: a control frame.
     if (isBinary) {
@@ -235,7 +395,8 @@ wss.on('connection', (ws, req) => {
       if (role === 'receiver') room.player = cleanName(msg.name);
       // A sender is a phone (WebRTC, the default) or a Wi-Fi camera that streams JPEG frames over this socket ("mjpeg").
       if (role === 'sender') room.kind = msg.kind === 'mjpeg' ? 'mjpeg' : 'webrtc';
-      send(ws, { type: 'joined', role, room: roomName, lobby: lb.lobby, iceServers: iceServers() });
+      const udpKey = role === 'sender' && room.kind === 'mjpeg' && udpSocket ? newUdpKey(room) : undefined;   // see "UDP video" above
+      send(ws, { type: 'joined', role, room: roomName, lobby: lb.lobby, iceServers: iceServers(), ...(udpKey ? { udpKey } : {}) });
       console.log(`[+] ${key}: ${role} joined${role === 'sender' && room.kind === 'mjpeg' ? ' (mjpeg camera)' : ''}`);
 
       // The browser assumes a phone (WebRTC); for a Wi-Fi camera it is told, so it shows JPEG frames instead.
@@ -285,7 +446,7 @@ wss.on('connection', (ws, req) => {
     const room = ws.role && rooms.get(ws.room);
     if (room && room[ws.role] === ws) {
       room[ws.role] = null;
-      if (ws.role === 'sender') { room.pos = null; room.kind = 'webrtc'; } // a position of a phone that left is no longer true
+      if (ws.role === 'sender') { room.pos = null; room.kind = 'webrtc'; dropUdpKey(room); } // a position of a phone that left is no longer true
       if (ws.role === 'receiver') room.player = '';
       console.log(`[-] ${ws.room}: ${ws.role} left`);
       send(room[ws.role === 'sender' ? 'receiver' : 'sender'], { type: 'peer-left' });
@@ -311,4 +472,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, wss, rooms };
+server.on('listening', () => { const a = server.address(); if (a && typeof a === 'object') startUdp(a.port, a.address); });   // UDP video: the same port number as HTTP
+server.on('close', () => { if (udpSocket) { try { udpSocket.close(); } catch { /* closed */ } udpSocket = null; } });
+
+module.exports = { server, wss, rooms, tracks };

@@ -58,3 +58,21 @@ Every car is one room (`?room=car1`), a rear-view phone another (`car1-rear`). A
 `GET /api/lobbies` (no login) -> `{default, lobbies: [{name, protected}]}` for the drop-down; `GET /api/rooms?lobby=<Lobby>&password=...` -> `{rooms: [{room, sender, receiver, player, pos}], maxRooms}`; `pos` is the last GPS fix
 (`lat, lon, acc, spd, brg, age` in seconds) or `null`. The lobby uses it to find free cars, the minimap to draw all cars.
 Everything else is the static web frontend.
+
+## Track cameras (one stream, many viewers)
+
+A phone that films the track instead of a car is a **track camera**: it sends **one** H.264 stream, and the relay forwards it to **every viewer** of its lobby.
+No WebRTC and no server-side decoding: the relay only copies the frames.
+
+* **Camera:** connects to `ws(s)://host/?lobby=<Lobby>&track=<Name>` (name: letters, digits, `_`, `-`, at most 32). **No password:** a track camera only has to name a lobby
+  that exists (`unknown lobby` otherwise). One camera per name and lobby (`track camera already connected`), at most `MAX_TRACKS` (default 4) per lobby (`too many track cameras`).
+* **Viewer:** `ws(s)://host/?lobby=<Lobby>&password=<password>&watch=<Name>`: the lobby's password applies as for everything else, and only the cameras of the viewer's own
+  lobby can be watched (`no such track camera`). At most `MAX_VIEWERS` (default 20) per camera (`too many viewers`).
+* **Frames** (binary messages, camera -> relay -> viewers): byte 0 = `1` for a key frame (SPS + PPS first) or `0` for a delta frame; bytes 1-8 = capture time in microseconds, unsigned
+  big endian; the rest = one H.264 access unit in Annex B form. Frames over 512 KB or shorter than 10 bytes are ignored.
+* **Text messages** (JSON): camera -> relay `{type:'info', width, height, fps}`; relay -> camera `{type:'joined'}` and `{type:'viewers', count}` (the app sends no frames while nobody watches);
+  relay -> viewer `{type:'joined', name, lobby, width, height, fps}`, `{type:'track-left'}` (and the socket closes) when the camera leaves.
+* **Late viewers** get the latest key frame at once. A viewer whose connection is backed up (more than 1 MB unsent) skips frames and resumes at the next key frame, so a slow viewer
+  neither builds up delay nor slows the others.
+* **List:** `GET /api/tracks?lobby=<Lobby>&password=...` -> `{tracks: [{name, viewers, width, height, fps, age}], maxViewers}`.
+* Environment: `MAX_TRACKS` (per lobby, default 4), `MAX_VIEWERS` (per camera, default 20). Tests: `test-track.js`.

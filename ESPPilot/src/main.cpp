@@ -16,6 +16,11 @@
 #include <ArduinoOTA.h>
 #include <WebSocketsClient.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
 
 #include "camera_pins.h"
 #include "config.h"
@@ -88,11 +93,11 @@ static void pwmWriteUs(int pin, int ch, int us) {
 
 // ---- car state ------------------------------------------------------------------------------------------------
 proto::Parser parser;
-bool armed = false;
+volatile bool armed = false;   // armed, failsafe, lastFrameMs ... are shared by the control task and the main loop
 bool lightsOn = false;
-bool needDisarmedFrame = true;  // after boot / failsafe: wait for ARM=0 before arming is allowed
-bool failsafe = true;           // true until the first valid frame arrives
-uint32_t lastFrameMs = 0;
+volatile bool needDisarmedFrame = true;  // after boot / failsafe: wait for ARM=0 before arming is allowed
+volatile bool failsafe = true;           // true until the first valid frame arrives
+volatile uint32_t lastFrameMs = 0;
 int8_t curSteer = 0, curThrottle = 0;
 uint32_t controlFrames = 0;
 
@@ -175,7 +180,7 @@ static void onCommand(const proto::Command& c) {
 
 // ---- camera ---------------------------------------------------------------------------------------------------
 bool cameraTried = false;   // the delayed start was attempted
-bool cameraReady = false;   // ... and worked: only then frames are taken
+volatile bool cameraReady = false;   // ... and worked: only then frames are taken
 
 static bool initCamera() {
   camera_config_t c = {};
@@ -219,20 +224,48 @@ static bool initCamera() {
 }
 
 // ---- relay connection -----------------------------------------------------------------------------------------
-WebSocketsClient ws;
-bool wsUp = false;
-bool streaming = false;  // a browser is watching: only then frames are sent
+// The library has no way to send one message in pieces, but its protected sendFrame() does: a JPEG goes out as fragments (first = binary,
+// the rest = continuation frames, fin on the last), and the control task can use the socket between two fragments.
+class VideoWs : public WebSocketsClient {
+ public:
+  // Header and payload leave in ONE write (headerToPayload): a separate 8 byte header segment makes the receiver wait for its delayed ACK (about 40 ms)
+  // before the send buffer is free again, which capped the frame rate at about 10 fps whatever the frame size. n <= FRAG_BYTES.
+  bool sendPart(const uint8_t* p, size_t n, bool first, bool fin) {
+    static uint8_t buf[WEBSOCKETS_MAX_HEADER_SIZE + 2880];
+    memcpy(buf + WEBSOCKETS_MAX_HEADER_SIZE, p, n);
+    return sendFrame(&_client, first ? WSop_binary : WSop_continuation, buf, n, fin, true);
+  }
+};
+VideoWs ws;
+SemaphoreHandle_t wsMutex = nullptr;   // the WebSocket object belongs to one task at a time (held for one fragment or one ws.loop())
+volatile uint32_t wsGen = 0;           // counts connections: a picture is never continued on a new connection
+// Video over UDP (the relay hands out a key in its `joined` message): TCP's small window and the Wi-Fi round trip (tens of ms) capped the video at about
+// 1 Mbit/s however good the signal; datagrams are not held back by ACKs. The WebSocket carries control, pings and the status line only.
+WiFiUDP udp;
+uint8_t udpKey[8];
+volatile bool udpReady = false;   // set when the relay's `joined` carries a key, cleared when the connection drops
+IPAddress udpIp;
+bool udpIpOk = false;
+uint16_t udpFrameId = 0;
+volatile uint32_t udpDrops = 0, udpRetries = 0;   // frames lost because the Wi-Fi queue stayed full / datagrams that needed a retry (per second, see the status line)
+char statusBuf[420];
+volatile bool statusPending = false;   // the main loop writes the status line, the video task sends it (never inside a picture)
+volatile bool wsUp = false;
+volatile bool streaming = false;  // a browser is watching: only then frames are sent
 
 static void onWs(WStype_t type, uint8_t* payload, size_t length) {
   switch (type) {
     case WStype_CONNECTED:
       wsUp = true;
+      wsGen++;
+      udpReady = false;
       // Join as the sender of this room; kind "mjpeg" tells the relay and the cockpit that frames come as JPEG messages.
       ws.sendTXT("{\"type\":\"join\",\"role\":\"sender\",\"kind\":\"mjpeg\"}");
       Serial.println("# relay connected, joined room " ROOM);
       break;
     case WStype_DISCONNECTED:
       if (wsUp) Serial.println("# relay connection lost");
+      udpReady = false;
       wsUp = false;
       streaming = false;
       safeStop();  // control only arrives through the relay: without it the car must not keep any command
@@ -240,6 +273,21 @@ static void onWs(WStype_t type, uint8_t* payload, size_t length) {
     case WStype_TEXT: {
       // Tiny messages from the relay; a substring test is enough, no JSON library needed.
       const char* t = (const char*)payload;
+      const char* uk = strstr(t, "\"udpKey\":\"");
+#if !RELAY_TLS
+      if (uk) {   // the relay's `joined`: video goes over UDP from now on (not through the TLS proxy: plain LAN connection only)
+        uk += 10;
+        bool ok = true;
+        for (int i = 0; i < 8 && ok; i++) {
+          char b[3] = {uk[2 * i], uk[2 * i + 1], 0};
+          char* e = nullptr;
+          udpKey[i] = (uint8_t)strtoul(b, &e, 16);
+          ok = e && *e == 0;
+        }
+        udpReady = ok;
+        if (ok) Serial.println("# video over UDP");
+      }
+#endif
       if (strstr(t, "\"peer-joined\"")) { streaming = true; Serial.println("# browser connected: streaming"); }
       else if (strstr(t, "\"peer-left\"")) { streaming = false; safeStop(); Serial.println("# browser left: stopped"); }
       else if (strstr(t, "\"error\"")) Serial.printf("# relay: %s\n", t);
@@ -335,13 +383,139 @@ static void reportScan() {
 // ---- main -----------------------------------------------------------------------------------------------------
 uint32_t lastFrameSentMs = 0, lastStatusMs = 0;
 uint32_t framesSent = 0, bytesSent = 0;
-uint32_t waitUsSum = 0, sendUsSum = 0, maxSendUs = 0;   // where the time goes: camera wait, blocking send (per second)
+uint32_t waitUsSum = 0, sendUsSum = 0, maxSendUs = 0;
+volatile uint32_t maxFrameBytes = 0;   // biggest frame of the last second
+int adaptQ = 0, baseQ = 0;   // JPEG quality in use (raised automatically while sends are slow) and the chosen one   // where the time goes: camera wait, blocking send (per second)
 
+// ---- tasks ----------------------------------------------------------------------------------------------------
+// controlTask (priority 5): the relay socket's receive side (control frames, pings), the failsafe. It never waits for a picture: the video task gives
+//   the socket back after every fragment, so a control frame waits for one fragment at most (a few ms), however slow the link is.
+// videoTask (priority 2): camera frames and the status line, sent as fragments.
+// loop() (priority 1): Wi-Fi, OTA, web pages, status line text.
+constexpr size_t FRAME_BUDGET_BYTES = 30 * 1024;   // a frame bigger than this makes the JPEG quality number go up
+constexpr int QUALITY_WORST = 45;                 // ... but never beyond this (63 is the smallest picture)
+constexpr size_t FRAG_BYTES = 2872;   // header (8 bytes) + 2872 = 2880 = two full TCP segments of 1440 bytes: small enough that one write never holds the socket long
+
+static void controlTask(void*) {
+  for (;;) {
+    if (WiFi.status() == WL_CONNECTED) {   // no connect attempts (which block for a moment) while the Wi-Fi is down
+      xSemaphoreTake(wsMutex, portMAX_DELAY);
+      ws.loop();
+      xSemaphoreGive(wsMutex);
+    }
+    // Failsafe: no valid control frame for FAILSAFE_MS (millis() is read fresh on purpose: ws.loop() may just have stored a NEWER lastFrameMs)
+    if (!failsafe && (uint32_t)(millis() - lastFrameMs) > FAILSAFE_MS) {
+      failsafe = true;
+      safeStop();
+    }
+    vTaskDelay(1);
+  }
+}
+
+/** One JPEG as fragments; the socket is free for the control task between two of them. false = the connection broke (it is reset, the next frame starts clean). */
+/** One JPEG as UDP datagrams of 1400 bytes (key 8 | frame id 2 | fragment index 1 | fragment count 1 | data). No waiting for ACKs: false = a datagram could not be queued, the rest of the frame is dropped. */
+static bool sendJpegUdp(const uint8_t* buf, size_t len) {
+  constexpr size_t UDP_FRAG = 1400;
+  const size_t count = (len + UDP_FRAG - 1) / UDP_FRAG;
+  if (count == 0 || count > 255) return false;   // 255 * 1400 = 357 KB: bigger frames are skipped
+  if (!udpIpOk) udpIpOk = udpIp.fromString(RELAY_HOST) || WiFi.hostByName(RELAY_HOST, udpIp) == 1;
+  if (!udpIpOk) return false;
+  static uint8_t pkt[12 + UDP_FRAG];
+  memcpy(pkt, udpKey, 8);
+  pkt[8] = udpFrameId >> 8;
+  pkt[9] = udpFrameId & 0xff;
+  pkt[11] = (uint8_t)count;
+  udpFrameId++;
+  for (size_t i = 0; i < count; i++) {
+    const size_t n = len - i * UDP_FRAG < UDP_FRAG ? len - i * UDP_FRAG : UDP_FRAG;
+    pkt[10] = (uint8_t)i;
+    memcpy(pkt + 12, buf + i * UDP_FRAG, n);
+    bool sent = false;
+    for (int tries = 0; tries < 20 && !sent; tries++) {   // the Wi-Fi queue may be full for a moment
+      udp.beginPacket(udpIp, RELAY_PORT);
+      udp.write(pkt, 12 + n);
+      sent = udp.endPacket() == 1;
+      if (!sent) { udpRetries++; vTaskDelay(1); }
+    }
+    if (!sent) { udpDrops++; return false; }
+    if (i % 2 == 1) vTaskDelay(1);   // pace the burst: the Wi-Fi transmit queue is small, a whole frame at once overflows it
+  }
+  return true;
+}
+
+static bool sendJpeg(const uint8_t* buf, size_t len) {
+  const uint32_t gen = wsGen;
+  size_t off = 0;
+  while (off < len) {
+    const size_t n = len - off < FRAG_BYTES ? len - off : FRAG_BYTES;
+    xSemaphoreTake(wsMutex, portMAX_DELAY);
+    bool ok = wsUp && wsGen == gen;
+    const bool ours = ok;
+    if (ok) ok = ws.sendPart(buf + off, n, off == 0, off + n >= len);
+    if (ours && !ok) ws.disconnect();   // a half-sent picture would corrupt the stream: start the connection again
+    xSemaphoreGive(wsMutex);
+    if (!ok) return false;
+    off += n;
+    taskYIELD();
+  }
+  return true;
+}
+
+static void videoTask(void*) {
+  uint32_t lastSent = 0;
+  for (;;) {
+    if (statusPending) {
+      statusPending = false;
+      xSemaphoreTake(wsMutex, portMAX_DELAY);
+      if (wsUp) ws.sendTXT(statusBuf);
+      xSemaphoreGive(wsMutex);
+    }
+    if (cameraReady && streaming && wsUp && WiFi.status() == WL_CONNECTED && (millis() - lastSent) >= (1000u / (uint32_t)camset::cur().fps)) {
+      const uint32_t startMs = millis();   // the frame period is measured from the START of a frame: the cap is the frame rate, not "gap after the send"
+      const uint32_t t0 = micros();
+      camera_fb_t* fb = esp_camera_fb_get();   // the newest frame (CAMERA_GRAB_LATEST); the camera keeps capturing into the other buffer meanwhile
+      const uint32_t t1 = micros();
+      if (fb) {
+        if (fb->format == PIXFORMAT_JPEG) {
+          // Frame size budget: a busy scene at a fixed JPEG quality is several times bigger than a plain one, and a burst that big overflows the
+          // Wi-Fi transmit queue (retries, lost frames, a few fps). So the quality number goes up (smaller frames) at once when a frame is over the
+          // budget and comes back down slowly when the frames are well below it.
+          if (fb->len > maxFrameBytes) maxFrameBytes = fb->len;
+          {
+            sensor_t* sn = esp_camera_sensor_get();
+            if (sn && adaptQ) {
+              int q = adaptQ;
+              if (fb->len > FRAME_BUDGET_BYTES * 2) q = adaptQ + 5;
+              else if (fb->len > FRAME_BUDGET_BYTES) q = adaptQ + 2;
+              else if (fb->len < FRAME_BUDGET_BYTES * 55 / 100 && adaptQ > baseQ) q = adaptQ - 1;
+              if (q > QUALITY_WORST) q = QUALITY_WORST;
+              if (q != adaptQ) { adaptQ = q; sn->set_quality(sn, adaptQ); }
+            }
+          }
+          const bool ok = udpReady ? sendJpegUdp(fb->buf, fb->len) : sendJpeg(fb->buf, fb->len);
+          const uint32_t sendUs = micros() - t1;
+          if (ok) {
+            waitUsSum += t1 - t0;
+            sendUsSum += sendUs;
+            if (sendUs > maxSendUs) maxSendUs = sendUs;
+            framesSent++;
+            bytesSent += fb->len;
+          }
+        }
+        esp_camera_fb_return(fb);
+        lastSent = startMs;
+      }
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+  }
+}
 void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
   Serial.println("# ESPPilot starting");
+  Serial.printf("# reset reason %d (1 power on, 3 software, 4 panic, 5-7 watchdog, 15 BROWNOUT)\n", (int)esp_reset_reason());
   camset::load();   // saved camera defaults (frame size, quality, fps cap), if any
 
   // Outputs first and neutral: the ESC sees a neutral signal from the first moment (it needs it to arm).
@@ -400,6 +574,10 @@ void setup() {
   ws.setReconnectInterval(2000);
   ws.enableHeartbeat(10000, 3000, 2);   // a dead link is noticed within about 16 s (and the failsafe acts long before)
   lastFrameMs = millis();
+
+  wsMutex = xSemaphoreCreateMutex();
+  xTaskCreatePinnedToCore(controlTask, "control", 8192, nullptr, 5, nullptr, 1);
+  xTaskCreatePinnedToCore(videoTask, "video", 8192, nullptr, 2, nullptr, 1);
 }
 
 void loop() {
@@ -433,7 +611,9 @@ void loop() {
     Serial.println("# Wi-Fi lost: car stopped, reconnecting (the driver retries by itself)");
     streaming = false;
     safeStop();
+    xSemaphoreTake(wsMutex, portMAX_DELAY);
     ws.disconnect();
+    xSemaphoreGive(wsMutex);
   }
   wifiUp = up;
   if (!up && (now - lastWifiBeginMs) > 30000) {   // still not connected after 30 s: start the attempt again from scratch
@@ -451,41 +631,19 @@ void loop() {
       && !hb::webActive()
 #endif
   ) {   // update requests (ArduinoOTA and the web page) are only looked at while the car is disarmed
-    ArduinoOTA.handle();
-    webupdate::loop();
-  }
-
-  if (up) ws.loop();   // no connect attempts (which block for a moment) while the Wi-Fi is down
-
-  // Failsafe: no valid control frame for FAILSAFE_MS
-  // millis() is read again here on purpose: `now` was taken before ws.loop(), which may just have stored a NEWER lastFrameMs, and the
-  // unsigned `now - lastFrameMs` would then wrap around to about 4 billion and trigger the failsafe (lights off, disarmed) on almost
-  // every control frame.
-  if (!failsafe && (uint32_t)(millis() - lastFrameMs) > FAILSAFE_MS) {
-    failsafe = true;
-    safeStop();
-  }
-
-  // Frames: only while a browser watches, at most the fps cap (camera page /cam); fb_get() returns the newest frame, the send blocks until
-  // it is out, so a slow link slows the frame rate instead of building up delay. The two timers show which side limits the frame rate.
-  if (cameraReady && streaming && wsUp && up && (now - lastFrameSentMs) >= (1000u / (uint32_t)camset::cur().fps)) {
-    const uint32_t t0 = micros();
-    camera_fb_t* fb = esp_camera_fb_get();
-    const uint32_t t1 = micros();
-    if (fb) {
-      if (fb->format == PIXFORMAT_JPEG) {
-        ws.sendBIN(fb->buf, fb->len);
-        const uint32_t sendUs = micros() - t1;
-        waitUsSum += t1 - t0;
-        sendUsSum += sendUs;
-        if (sendUs > maxSendUs) maxSendUs = sendUs;
-        framesSent++;
-        bytesSent += fb->len;
-      }
-      esp_camera_fb_return(fb);
-      lastFrameSentMs = millis();
+    static uint32_t lastWebMs = 0;
+    if (now - lastWebMs >= 25) {   // web pages and OTA never take priority over driving and the camera: at most every 25 ms
+      lastWebMs = now;
+      ArduinoOTA.handle();
+      webupdate::loop();
     }
   }
+
+  // ws.loop(), the failsafe and the camera frames run in their own tasks (controlTask, videoTask above); this loop is Wi-Fi, OTA, web pages and status.
+
+  // Adaptive compression, once per status period: a slow link (long blocking sends, big frames) stalls the whole loop, and a stalled loop misses
+  // the relay's pings. So the JPEG quality number goes up (smaller frames) while sends are slow and comes back down while there is room.
+  // (Evaluated below with the numbers of the last second.)
 
   // Status line: to the cockpit's control panel and the serial monitor
   if (now - lastStatusMs >= STATUS_PERIOD_MS) {
@@ -496,6 +654,7 @@ void loop() {
     // Where the time goes (averages over the last second): wait = camera delivering the next frame, send = blocking send to the relay.
     const float waitMs = framesSent ? waitUsSum / 1000.0f / framesSent : 0;
     const float sendMs = framesSent ? sendUsSum / 1000.0f / framesSent : 0;
+    if (cameraReady && baseQ != camset::cur().quality) baseQ = adaptQ = camset::cur().quality;   // chosen on the camera page: start from there
     camset::Stats& cs = camset::stats();
     cs.fps = fps;
     cs.frameKB = kb;
@@ -503,13 +662,26 @@ void loop() {
     cs.waitMs = waitMs;
     cs.sendMs = sendMs;
     cs.maxSendMs = maxSendUs / 1000;
-    char text[260];
+    cs.retries = udpRetries;
+    cs.drops = udpDrops;
+    cs.maxRetries = max(cs.maxRetries, cs.retries);
+    cs.maxDrops = max(cs.maxDrops, cs.drops);
+    cs.maxFrameKB = max(cs.maxFrameKB, (unsigned)(maxFrameBytes / 1024));
+    cs.quality = adaptQ ? adaptQ : camset::cur().quality;
+    cs.tempC = temperatureRead();   // internal sensor of the chip; the ESP32-S3 has no automatic thermal throttling: it would show here first
+    cs.maxTempC = max(cs.maxTempC, cs.tempC);
+    cs.mhz = getCpuFrequencyMhz();
+    cs.heapK = ESP.getFreeHeap() / 1024;
+    cs.rssi = up ? (int)WiFi.RSSI() : 0;
+    cs.udp = udpReady ? 1 : 0;
+    maxFrameBytes = 0;
+    char text[340];
     // wifi=<ip> or wifi=down: the serial line shows at any time whether (and where) the board joined the network
     const String ip = up ? WiFi.localIP().toString() : String("down");
     snprintf(text, sizeof(text),
-             "ESPPilot armed=%d fs=%d steer=%d thr=%d lt=%d fps=%u frame=%uKB rssi=%d wifi=%s relay=%d cam=%s wait=%.0fms send=%.0fms q=%d", armed ? 1 : 0,
+             "ESPPilot armed=%d fs=%d steer=%d thr=%d lt=%d fps=%u frame=%uKB rssi=%d wifi=%s relay=%d cam=%s wait=%.0fms send=%.0fms q=%d rst=%d heap=%uK min=%uK psram=%uK tx=%s drop=%u retry=%u temp=%.0fC cpu=%uMHz maxkb=%u", armed ? 1 : 0,
              failsafe ? 1 : 0, curSteer, curThrottle, lightsOn ? 1 : 0, fps, kb, up ? (int)WiFi.RSSI() : 0, ip.c_str(), wsUp ? 1 : 0,
-             cameraReady ? "ok" : (cameraTried ? "FAILED" : "waiting"), waitMs, sendMs, camset::cur().quality);
+             cameraReady ? "ok" : (cameraTried ? "FAILED" : "waiting"), waitMs, sendMs, adaptQ ? adaptQ : camset::cur().quality, (int)esp_reset_reason(), (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024), (unsigned)(ESP.getFreePsram() / 1024), udpReady ? "udp" : "ws", (unsigned)udpDrops, (unsigned)udpRetries, temperatureRead(), (unsigned)getCpuFrequencyMhz(), (unsigned)(maxFrameBytes / 1024));
 #if OUTPUT_HBRIDGE
     {
       const hb::State& h = hb::st();
@@ -520,10 +692,12 @@ void loop() {
 #endif
     Serial.printf("S %s\n", text);
     if (wsUp && up) {
-      char msg[320];
-      snprintf(msg, sizeof(msg), "{\"type\":\"status\",\"text\":\"%s\"}", text);
-      ws.sendTXT(msg);
+
+      snprintf(statusBuf, sizeof(statusBuf), "{\"type\":\"status\",\"text\":\"%s\"}", text);
+      statusPending = true;
     }
+    udpDrops = 0;
+    udpRetries = 0;
     framesSent = 0;
     bytesSent = 0;
     waitUsSum = 0;

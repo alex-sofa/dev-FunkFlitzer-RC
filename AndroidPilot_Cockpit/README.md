@@ -35,6 +35,10 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
   in the cookies `cockpit_lobby` and `cockpit_password` (one year) and the user name in the browser, and the button **LOBBY <name>** in the top bar opens the popup again to change
   lobby. If the relay refuses ("Password not accepted", "Lobby not found") the popup returns. `?lobby=...&password=...` in an address is still accepted and stored; without
   anything the relay's default lobby is used, so old links `/?room=car1` keep working. A car joins its lobby with `?lobby=<Lobby>&room=<car>` (phone app URL, ESPPilot `RELAY_LOBBY`).
+* **Track cameras:** when a phone in the player's lobby runs in track camera mode, a **TRACK CAM** button appears (top left of the lobby page, top right in the cockpit below the Lobby link).
+  The window opens by itself when a camera appears (closing it with the x or the button keeps it closed until no camera is left); it has a drop-down of the lobby's cameras and the live picture (`trackview.js` decodes the H.264 frames with the browser's WebCodecs and draws them on a canvas;
+  `trackui.js` is the widget). The picture is only received while the window is open. **WebCodecs needs a secure page: `https://` (or `localhost`).** Over plain `http://<lan-host>`
+  the window says so instead of showing a picture, so use the HTTPS address (Caddy) for track cameras. The choice of camera is remembered.
 * **Start fanfare:** cockpit and splitscreen play `media/start.mp3` once when they open, then stay silent. If the browser blocks sound before the
   page was used, it plays once with the first click, touch or key press. If the file is missing nothing plays.
 * **Minimap** (bottom left of cockpit and splitscreen, key **M** hides it): every car with a GPS fix on a real map (OpenStreetMap tiles, darkened; needs

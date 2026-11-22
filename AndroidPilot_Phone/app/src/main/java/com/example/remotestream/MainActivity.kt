@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var controlSwitch: SwitchCompat
     private lateinit var telemetrySwitch: SwitchCompat
     private lateinit var rearSwitch: SwitchCompat
+    private lateinit var trackSwitch: SwitchCompat
     private lateinit var debugSwitch: SwitchCompat
     private lateinit var streamPage: LinearLayout
     private lateinit var usbPage: LinearLayout
@@ -80,6 +81,7 @@ class MainActivity : AppCompatActivity() {
 
     private var signaling: SignalingClient? = null
     private var streamer: WebRtcStreamer? = null
+    private var track: TrackStreamer? = null   // track camera mode: one stream to the relay, many viewers (see TrackStreamer)
     private var wifiLock: WifiManager.WifiLock? = null
     private var running = false
 
@@ -212,6 +214,9 @@ class MainActivity : AppCompatActivity() {
         // (data channel / second video track), so the baseline negotiation is unchanged while they are off.
         telemetrySwitch = optionSwitch("Sensors (accel + GPS)", PREF_TELEMETRY)
         rearSwitch = optionSwitch("Rear-view camera", PREF_REAR)
+        // Track camera: instead of a car camera this phone films the track; ONE stream goes to the relay, which shows it to every viewer of the lobby.
+        // The room name in the URL is the camera's name; no password is needed.
+        trackSwitch = optionSwitch("Track camera (one stream, many viewers)", PREF_TRACK)
 
         fun pair(a: View, b: View) = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -220,6 +225,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(pair(previewSwitch, telemetrySwitch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(pair(controlSwitch, rearSwitch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(trackSwitch, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         status = TextView(this).apply { text = "Idle" }
         root.addView(status)
@@ -510,6 +516,7 @@ class MainActivity : AppCompatActivity() {
         stats.text = header +
             (if (streamStats.isNotEmpty()) streamStats + "\n" else "") +
             (control?.let { it.statusText() + "\n" } ?: "") +
+            (track?.let { it.statusText() + "\n" } ?: "") +
             (telemetry?.let { it.statusText() + "\n" } ?: "") + "\n" +
             deviceStats()
     }
@@ -533,6 +540,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         getPreferences(Context.MODE_PRIVATE).edit().putString(PREF_URL, url).apply()
+
+        if (trackSwitch.isChecked) { startTrackCamera(url); return }
 
         if (testMode) stopUsbTest()  // the stream brings its own USB link
         usbTestButton.isEnabled = false
@@ -589,6 +598,32 @@ class MainActivity : AppCompatActivity() {
         startMonitoring()
     }
 
+    /**
+     * Track camera mode: the car URL becomes a track URL (room -> track, password dropped), the back camera feeds a hardware H.264 encoder
+     * and the relay forwards the one stream to every viewer. No WebRTC, no USB link, no telemetry.
+     */
+    private fun startTrackCamera(url: String) {
+        val trackUrl = TrackUrl.fromRoomUrl(url)
+        val name = TrackUrl.nameOf(trackUrl)
+        if (testMode) stopUsbTest()
+        usbTestButton.isEnabled = false
+        acquireWifiLock()
+        val t = TrackStreamer(this, object : TrackStreamer.Listener {
+            override fun onState(text: String) { runOnUiThread { setStatus(text) } }
+            override fun onViewers(count: Int) { runOnUiThread { setStatus("Track camera '$name': $count watching") } }
+            override fun onStopped(reason: String) { runOnUiThread { if (running) { setStatus("Track camera stopped: $reason"); stopStreaming() } } }
+        })
+        track = t
+        cameraSpinner.isEnabled = false
+        controlSwitch.isEnabled = false; telemetrySwitch.isEnabled = false; rearSwitch.isEnabled = false; trackSwitch.isEnabled = false
+        room = "track $name"
+        running = true
+        toggle.text = "Stop"
+        setStatus("Track camera '$name': connecting ...")
+        t.start(trackUrl)
+        startMonitoring()
+    }
+
     private fun handleSignal(msg: JSONObject) {
         when (msg.optString("type")) {
             "joined" -> {
@@ -608,6 +643,7 @@ class MainActivity : AppCompatActivity() {
         running = false
         toggle.text = "Start"
         signaling?.close(); signaling = null
+        track?.stop(); track = null
         // release() also frees the preview renderer + EGL context, so the next
         // Start can re-init them cleanly.
         streamer?.release(); streamer = null
@@ -617,7 +653,7 @@ class MainActivity : AppCompatActivity() {
         stopMonitoring()
         usbTestButton.isEnabled = true
         cameraSpinner.isEnabled = true
-        controlSwitch.isEnabled = true; telemetrySwitch.isEnabled = true; rearSwitch.isEnabled = true
+        controlSwitch.isEnabled = true; telemetrySwitch.isEnabled = true; rearSwitch.isEnabled = true; trackSwitch.isEnabled = true
         streamStats = ""; room = ""
         renderDebug()
         releaseWifiLock()
@@ -660,6 +696,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_CONTROL = "control_enabled"
         private const val PREF_TELEMETRY = "telemetry_enabled"
         private const val PREF_REAR = "rear_camera_enabled"
+        private const val PREF_TRACK = "track_camera"
         private const val PREF_DEBUG = "debug_mode"
         private val THERMAL_NAMES = listOf("NONE", "LIGHT", "MODERATE", "SEVERE", "CRITICAL", "EMERGENCY", "SHUTDOWN")
     }

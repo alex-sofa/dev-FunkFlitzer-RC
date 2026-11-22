@@ -61,6 +61,8 @@
 #define PIN_STEER_INB 15
 #define PIN_LED_A 4
 #define PIN_LED_B 14
+#define PIN_LED_ONBOARD 33   // the small red LED on the back, lit by driving the pin LOW
+#define LED_ONBOARD_LOW 1
 #define PIN_SHUNT -1    // no usable analog pin on this board (ADC1 pins are taken by the camera, ADC2 fails with Wi-Fi)
 #define PIN_VBAT -1     // voltage protection dropped on this board
 #endif
@@ -92,8 +94,9 @@
 #define PIN_STEER_INB 21
 #define PIN_DRIVE_INA 41
 #define PIN_DRIVE_INB 42
-#define PIN_LED_A 38
-#define PIN_LED_B 39
+#define PIN_LED_A 38    // the only external LED (low side, see PINOUT.md); the board's RGB LED is the second one
+#define PIN_LED_B -1
+#define PIN_LED_RGB 48  // on-board RGB LED (WS2812), follows the LED switch
 #define PIN_SHUNT 1
 #define PIN_VBAT 2
 #endif

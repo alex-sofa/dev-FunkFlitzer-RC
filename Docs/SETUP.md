@@ -198,7 +198,10 @@ coturn is reached directly through its own forwarded ports.
 
 ### 4.1 DNS, router and ports
 
-- DNS: `game.malpy.de` A record -> your public IPv4 (use dynamic DNS if it changes).
+- DNS: `game.malpy.de` is on Cloudflare (proxied, "orange cloud"): that is fine for HTTPS and WebSockets (the lobby, ESPPilot, track cameras), and its origin is your Caddy machine.
+  **TURN cannot go through Cloudflare's proxy**, so it has its own name, `flitzer-turn.malpy.de`, which must be a **DNS-only (grey cloud)** record pointing straight at your home IPv4
+  (an alias of a proxied name still ends at Cloudflare). Check: `nslookup flitzer-turn.malpy.de 1.1.1.1` must return your public IPv4, not a Cloudflare address. Use dynamic DNS if the address changes
+  (and update `external-ip` in `/etc/turnserver.conf` then).
   Check that the router's WAN address equals your public IP; if not, the ISP uses CGNAT and
   nothing in this section can work from home (a small VPS then replaces `streamhost`).
 - Give `streamhost` a fixed LAN address (DHCP reservation).
@@ -229,7 +232,7 @@ HOST=127.0.0.1
 PORT=8080
 # LOBBIES=Default:,Club:<password>     (unset = one open lobby "Default")
 MAX_ROOMS=12
-TURN_URLS=turn:game.malpy.de:3478?transport=udp,turn:game.malpy.de:3478?transport=tcp
+TURN_URLS=turn:flitzer-turn.malpy.de:3478?transport=udp,turn:flitzer-turn.malpy.de:3478?transport=tcp
 TURN_SECRET=<secret from 4.2>
 ```
 
@@ -266,8 +269,8 @@ listening-port=3478
 fingerprint
 use-auth-secret
 static-auth-secret=<same TURN_SECRET as in 4.3>
-realm=game.malpy.de
-server-name=game.malpy.de
+realm=flitzer-turn.malpy.de
+server-name=flitzer-turn.malpy.de
 
 # streamhost sits behind NAT: <public IP>/<streamhost LAN IP>
 external-ip=<PUBLIC_IP>/<GAMEHOST_LAN_IP>
@@ -282,6 +285,15 @@ no-tlsv1
 no-tlsv1_1
 denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=127.0.0.0-127.255.255.255
+# nobody on the internet may use this TURN server to reach devices of the home network
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+
+# limits: a few streams, not a free relay for the world
+user-quota=12
+total-quota=100
 ```
 
 Enable and start (on Ubuntu the packaged service is disabled until `TURNSERVER_ENABLED=1` is set in `/etc/default/coturn` on older releases):
@@ -304,7 +316,7 @@ for `game.malpy.de` (for example the files your Caddy manages) and restart cotur
 - Open `chrome://webrtc-internals` in the viewer tab while streaming. The selected candidate pair type
   is `relay` when TURN is used and `srflx`/`host` when the connection is direct.
 - Relay-only test: <https://webrtc.github.io/samples/src/content/peerconnection/trickle-ice/> with
-  `turn:game.malpy.de:3478` and a username/password minted from the secret (or simply stream from a phone on 5G with Wi-Fi off).
+  `turn:flitzer-turn.malpy.de:3478` and a username/password minted from the secret (or simply stream from a phone on 5G with Wi-Fi off).
 - `journalctl -u coturn -f` shows allocations while streaming.
 
 ---

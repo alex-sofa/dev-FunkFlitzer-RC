@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
 <title>Cockpit Lounge</title>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 <style>
@@ -30,9 +30,14 @@
     background: radial-gradient(ellipse at 50% 42%, transparent 45%, rgba(0,0,0,.6) 100%),
                 linear-gradient(rgba(7,9,12,.8) 0, transparent 18%, transparent 62%, rgba(7,9,12,.92) 100%); }
   .scan { position: absolute; inset: 0; pointer-events: none; opacity: .10; background: repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 3px); }
-  .sweep { position: absolute; left: 50%; top: 58%; width: 1500px; height: 1500px; margin: -750px 0 0 -750px; border-radius: 50%; pointer-events: none; mix-blend-mode: screen;
-    background: conic-gradient(from 0deg, rgba(255,255,255,.13), rgba(255,255,255,0) 16%, transparent 100%); animation: spin 6s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  /* The radar sweep turns by changing the ANGLE of a conic gradient on a fixed, screen-sized layer. (It used to be a 1500 px box rotated with a transform:
+     that made the scrollable size of the page swing between about 1390 and 1700 px every 6 s, and tablet browsers zoom the page in and out when the content size changes.) */
+  @property --sweep { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+  .sweep { position: fixed; inset: 0; pointer-events: none; mix-blend-mode: screen; --sweep: 0deg;
+    background: conic-gradient(from var(--sweep) at 50% 58%, rgba(255,255,255,.13), rgba(255,255,255,0) 16%, transparent 100%);
+    -webkit-mask-image: radial-gradient(circle at 50% 58%, #000 0, #000 700px, transparent 750px); mask-image: radial-gradient(circle at 50% 58%, #000 0, #000 700px, transparent 750px);
+    animation: sweepturn 6s linear infinite; }
+  @keyframes sweepturn { to { --sweep: 360deg; } }
 
   /* ---------- pins ---------- */
   .pin { position: absolute; transform: translate(-50%, -100%); text-align: center; z-index: 2; --c: var(--grey); }
@@ -188,6 +193,8 @@
 
 <script src="player.js"></script>
 <script src="login.js"></script>
+<script src="trackview.js"></script>
+<script src="trackui.js"></script>
 <script type="module" src="car3d.js"></script>
 <script src="lobbylogic.js"></script>
 <script>
@@ -211,6 +218,8 @@ nameInput.addEventListener('input', () => {
 });
 
 const auth = CockpitLogin.current();   // { lobby, password } from ?lobby= / ?password= (then remembered in cookies) or from the cookies
+// Track cameras of this lobby (one stream, many viewers): a TRACK CAM button appears when there is one.
+if (!DEMO) TrackUI.mount({ auth, side: 'left', top: 84 });
 // First visit of this browser: ask for the user name, the lobby (drop-down) and an optional password once.
 if (!DEMO && !CockpitLogin.isChosen()) CockpitLogin.prompt({ reason: 'first' });
 const L = LobbyLogic;

@@ -68,3 +68,11 @@ All extras are off by default, so the negotiation is the same as in the frozen b
 * Wheels off the ground for the first test. Everything the board does can also be watched over Wi-Fi: [bridge status page](../AndroidPilot_Bridge/README.md).
 
 The unit tests `DebugDriveTest` cover the button mapping, the throttle limit and the source selection.
+
+## Track camera mode
+
+The switch **Track camera (one stream, many viewers)** turns the phone into a camera for the track instead of a car camera. Start then films with the back camera (hardware H.264, 1280x720 at 30 fps, about
+2 Mbit/s, a key frame every second) and sends **one** stream to the relay, which shows it to every viewer of the lobby (lobby page and cockpit, see the Cockpit README). It is the same URL field as for a car:
+`ws://<relay>:8080/?lobby=Default&room=Turn3` becomes the track camera **Turn3** (`room` is the camera's name, a password is not needed and not sent; without a name the camera is called "Track").
+No WebRTC, no USB link, no sensors in this mode. While nobody watches, no frames are sent (the status shows the viewer count); the first viewer makes the encoder send a key frame at once.
+Written but **not run on a phone yet**: the app builds and the frame and URL helpers are unit tested; the relay and the browser side were tested end to end with a browser-encoded H.264 stream.

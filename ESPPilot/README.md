@@ -101,7 +101,11 @@ also feeds the servo, which causes brown-outs (the picture stops, the board rese
    `# relay connected, joined room esp1`. Without `secrets.h` the board only keeps the outputs neutral and says so.
 4. Later updates over Wi-Fi: `pio run -e ota -t upload` (or `--upload-port <ip>`); OTA only while the car is disarmed.
 
-## Early testing with an AI-Thinker ESP32-CAM (ESP32-S, classic ESP32)
+## Early testing with an AI-Thinker ESP32-CAM (ESP32-S, classic ESP32): legacy
+
+**Status (decision 2026-11-22): the ESP32-S3 CAM is the only deployment target. The AI-Thinker is legacy.** Measured on the car: about 0.2 frames per second at -70 dBm,
+the relay dropped the sender every 10 to 20 s while it was blocked in a send, OTA often failed, and the board has no usable analog pin (ADC1 is taken by the camera,
+ADC2 conflicts with Wi-Fi) and only two spare pins. The environments stay buildable, but new work targets the S3.
 
 The **baseline stays the ESP32-S3**; the same firmware also builds for the cheap AI-Thinker ESP32-CAM (ESP32-S, 4 MB flash, 4 MB PSRAM,
 OV2640) so the whole chain (camera, relay, cockpit, control frames, failsafe, OTA) can be tested before the S3 board is there.

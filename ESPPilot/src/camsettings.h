@@ -44,6 +44,13 @@ struct Stats {
   float waitMs = 0;          // average time waiting for the camera (esp_camera_fb_get)
   float sendMs = 0;          // average time of the blocking send to the relay
   unsigned maxSendMs = 0;    // slowest send in the last second
+  unsigned retries = 0, drops = 0;      // UDP: datagrams that needed a retry / frames lost because the Wi-Fi queue stayed full (last second)
+  unsigned maxRetries = 0, maxDrops = 0, maxFrameKB = 0;   // worst second since boot
+  unsigned quality = 0;      // JPEG quality number in use right now (raised automatically for big frames)
+  float tempC = 0, maxTempC = 0;        // chip temperature (internal sensor), now and highest since boot
+  unsigned mhz = 0, heapK = 0;
+  int rssi = 0;
+  int udp = 0;               // 1 = video goes over UDP
 };
 
 inline Settings defaults() { return {(int)CAM_FRAME_SIZE, (int)CAM_JPEG_QUALITY, (int)CAM_MAX_FPS}; }
@@ -191,7 +198,7 @@ inline String stateJson() {
   j += "],\"stats\":{\"ready\":";
   j += x.ready ? "true" : "false";
   j += ",\"fps\":" + String(x.fps) + ",\"frameKB\":" + String(x.frameKB) + ",\"kbps\":" + String(x.kbps) + ",\"waitMs\":" + String(x.waitMs, 1) +
-       ",\"sendMs\":" + String(x.sendMs, 1) + ",\"maxSendMs\":" + String(x.maxSendMs) + "}}";
+       ",\"sendMs\":" + String(x.sendMs, 1) + ",\"maxSendMs\":" + String(x.maxSendMs) + ",\"retries\":" + String(x.retries) + ",\"drops\":" + String(x.drops) + ",\"maxRetries\":" + String(x.maxRetries) + ",\"maxDrops\":" + String(x.maxDrops) + ",\"maxFrameKB\":" + String(x.maxFrameKB) + ",\"q\":" + String(x.quality) + ",\"tempC\":" + String(x.tempC, 1) + ",\"maxTempC\":" + String(x.maxTempC, 1) + ",\"mhz\":" + String(x.mhz) + ",\"heapK\":" + String(x.heapK) + ",\"rssi\":" + String(x.rssi) + ",\"udp\":" + String(x.udp) + "}}";
   return j;
 }
 

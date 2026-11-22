@@ -56,6 +56,7 @@ How the parts talk to each other:
 - Lobby with a music playlist (title, artist, next button) and a slowly rotating, draggable 3D show car: **Online** (next free car) and **Splitscreen** (2-4 players on one screen), player names, see the Cockpit README.
 - Cockpit page: GPS and accelerometer, control inputs, rear-view mirror, minimap of all cars with legend, keyboard/gamepad driving, latency timer, stats.
 - Remote control over a WebRTC data channel and USB serial to an ESP8266 (servo + ESC + lights).
+- Track cameras: a phone in track camera mode sends one H.264 stream to the relay, which forwards it to every viewer of the lobby (TRACK CAM window in the lobby page and as picture-in-picture in the cockpit).
 - Rooms (cars and rear-view phones), TURN credentials from the relay, lobbies (the standard is "Default"; a lobby may have a password) chosen in a login popup (user name, lobby drop-down, optional password), remembered in cookies.
 
 ## Phone compatibility: what depends on the device

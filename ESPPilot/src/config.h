@@ -33,8 +33,9 @@ constexpr int HB_PWM_HZ = 20000;       // the MX1919 datasheet specifies its swi
 constexpr int HB_PWM_BITS = 10;        // 1024 steps
 // Mapping of the Cockpit's -100..+100 % to duty cycle (percent): below the dead zone the motor is off; above it the duty rises from MIN to MAX.
 // The steering has a return spring: duty is roughly proportional to the deflection. MIN is the duty at which the motor just moves (find it by trial).
-constexpr int DRIVE_DEADZONE = 3, DRIVE_MIN_DUTY = 0, DRIVE_MAX_DUTY = 100;
-constexpr int STEER_DEADZONE = 5, STEER_MIN_DUTY = 0, STEER_MAX_DUTY = 100;
+constexpr int DRIVE_DEADZONE = 3, DRIVE_MIN_DUTY = 50, DRIVE_MAX_DUTY = 80;   // measured: the motor needs >= 50 %; soft limit 80 %
+constexpr int STEER_DEADZONE = 5, STEER_MIN_DUTY = 50, STEER_MAX_DUTY = 80;   // same limits as the drive motor
+constexpr int STEER_HYSTERESIS = 20;   // steering: a command that falls more than this many percent below its peak releases to zero at once (see hbridge.h)
 constexpr bool DRIVE_INVERT = false;   // true if "forward" runs backwards
 constexpr bool STEER_INVERT = false;   // true if "right" steers left
 constexpr uint32_t WEB_FAILSAFE_MS = 600;   // web test page: no command for this long => all outputs off

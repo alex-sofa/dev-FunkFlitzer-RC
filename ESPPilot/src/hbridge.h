@@ -20,6 +20,21 @@
 #include "webupdate.h"
 
 #if OUTPUT_HBRIDGE
+// The board's own LED is part of the controllable LED: it follows "LED A or LED B" (the lights switch of the Cockpit and the two buttons of the /drive page).
+//   PIN_LED_RGB     addressable RGB LED (WS2812: GPIO48 on the Freenove ESP32-S3-WROOM CAM), shown white while on
+//   PIN_LED_ONBOARD plain LED (the red LED of the AI-Thinker, GPIO33, lit by driving the pin LOW: LED_ONBOARD_LOW 1)
+// -1 = the board has none (or the preset does not use it).
+#ifndef PIN_LED_RGB
+#define PIN_LED_RGB -1
+#endif
+#ifndef PIN_LED_ONBOARD
+#define PIN_LED_ONBOARD -1
+#endif
+#ifndef LED_ONBOARD_LOW
+#define LED_ONBOARD_LOW 0
+#endif
+constexpr uint8_t RGB_LEVEL = 40;   // 0..255: a WS2812 is very bright at full power
+
 namespace hb {
 
 // LEDC channels: 0 / 1 belong to the camera clock, one timer per channel pair: 2+3 and 4+5 use the same frequency and resolution.
@@ -86,9 +101,23 @@ static void ledPin(int pin, bool on) {
     pinMode(pin, INPUT);      // open: never drive high (the AI-Thinker flash LED shares GPIO4)
   }
 }
+static void onboardLed(bool on) {
+#if PIN_LED_RGB >= 0
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  rgbLedWrite(PIN_LED_RGB, on ? RGB_LEVEL : 0, on ? RGB_LEVEL : 0, on ? RGB_LEVEL : 0);
+#else
+  neopixelWrite(PIN_LED_RGB, on ? RGB_LEVEL : 0, on ? RGB_LEVEL : 0, on ? RGB_LEVEL : 0);
+#endif
+#endif
+#if PIN_LED_ONBOARD >= 0
+  pinMode(PIN_LED_ONBOARD, OUTPUT);
+  digitalWrite(PIN_LED_ONBOARD, (on != (LED_ONBOARD_LOW != 0)) ? HIGH : LOW);
+#endif
+}
 static void applyLeds() {
   ledPin(PIN_LED_A, st().ledA);
   ledPin(PIN_LED_B, st().ledB);
+  onboardLed(st().ledA || st().ledB);
 }
 
 /** Pins to their safe state first: PWM attached at duty 0 (both inputs low = coast), LEDs off (open). */
@@ -130,9 +159,29 @@ static Motor fromPercent(int p, int dead, int minDuty, int maxDuty, bool invert)
   return m;
 }
 
+/**
+ * Steering is not proportional on the way down: a slowly falling duty leaves the motor stuck short of the centre. So the command rises proportionally,
+ * but a fall of more than STEER_HYSTERESIS percent below the held peak (or back into the dead zone) releases to zero at once, and the output stays
+ * at zero until the command has returned to the dead zone or changed side. Smaller falls keep the held value.
+ */
+static int steerFilter(int p) {
+  static int hold = 0;       // held magnitude 0..100 (the peak of the current deflection)
+  static int side = 0;       // -1 / +1 side of the deflection, 0 = none
+  static bool released = false;
+  const int a = p < 0 ? -p : p;
+  const int s = p < 0 ? -1 : 1;
+  if (a <= STEER_DEADZONE) { hold = 0; side = 0; released = false; return 0; }
+  if (side != 0 && s != side) { hold = 0; released = false; }   // other side: a new deflection
+  side = s;
+  if (released) return 0;
+  if (a >= hold) hold = a;
+  else if (hold - a > STEER_HYSTERESIS) { hold = 0; released = true; return 0; }   // sudden release
+  return side * hold;
+}
+
 inline void setFromCockpit(int steerPercent, int throttlePercent) {
   st().drive = fromPercent(throttlePercent, DRIVE_DEADZONE, DRIVE_MIN_DUTY, DRIVE_MAX_DUTY, DRIVE_INVERT);
-  st().steer = fromPercent(steerPercent, STEER_DEADZONE, STEER_MIN_DUTY, STEER_MAX_DUTY, STEER_INVERT);
+  st().steer = fromPercent(steerFilter(steerPercent), STEER_DEADZONE, STEER_MIN_DUTY, STEER_MAX_DUTY, STEER_INVERT);
   apply();
 }
 inline void setLights(bool on) {
@@ -148,11 +197,12 @@ inline bool webSet(int dm, int dd, int sm, int sd, bool la, bool lb, bool cockpi
     *error = "The Cockpit is driving the car (control frames are arriving): the test page is refused.";
     return false;
   }
-  auto clampDuty = [](int v) { return (uint8_t)(v < 0 ? 0 : (v > 100 ? 100 : v)); };
+  auto clampDrive = [](int v) { return (uint8_t)(v < 0 ? 0 : (v > DRIVE_MAX_DUTY ? DRIVE_MAX_DUTY : v)); };   // soft limit
+  auto clampSteer = [](int v) { return (uint8_t)(v < 0 ? 0 : (v > STEER_MAX_DUTY ? STEER_MAX_DUTY : v)); };
   st().drive.dir = (int8_t)(dm > 0 ? 1 : (dm < 0 ? -1 : 0));
-  st().drive.duty = st().drive.dir ? clampDuty(dd) : 0;
+  st().drive.duty = st().drive.dir ? clampDrive(dd) : 0;
   st().steer.dir = (int8_t)(sm > 0 ? 1 : (sm < 0 ? -1 : 0));
-  st().steer.duty = st().steer.dir ? clampDuty(sd) : 0;
+  st().steer.duty = st().steer.dir ? clampSteer(sd) : 0;
   st().ledA = la;
   st().ledB = lb;
   if (!st().webActive) Serial.println("# web drive: commands started");
@@ -218,18 +268,18 @@ input[type=range]{width:100%;height:2.2rem;accent-color:var(--acc);touch-action:
 <h1>ESPPilot motors</h1>
 <p class="sub"><a href="/">Firmware update</a> &middot; <a href="/cam">Camera</a> &middot; <span id="conn">connecting ...</span></p>
 <dl id="info"></dl>
-<p class="warn">Wheels off the ground. The sliders set the PWM duty cycle (0 to 100 %) of each motor. When this page stops sending (closed, tab hidden, connection lost) everything goes off. Refused while the Cockpit is driving.</p>
+<p class="warn">Wheels off the ground. The sliders set the PWM duty cycle (0 to 80 %, the soft limit; the motors need about 50 % to move) of each motor. When this page stops sending (closed, tab hidden, connection lost) everything goes off. Refused while the Cockpit is driving.</p>
 <div class="row"><label><input type="checkbox" id="live"> <b>Send commands</b></label>
 <label><input type="checkbox" id="spring" checked> Sliders spring back to 0 on release</label></div>
 <div id="msg" role="status" aria-live="polite"></div>
 
 <h2>Drive motor (MX1919)</h2>
 <div class="seg" id="dsel"><button data-d="-1">&#9660; Reverse</button><button data-d="0" class="on">Off</button><button data-d="1">&#9650; Forward</button></div>
-<div class="sl"><output id="dv"></output><input type="range" id="dd" min="0" max="100" step="1" value="0" aria-label="Drive duty cycle percent"></div>
+<div class="sl"><output id="dv"></output><input type="range" id="dd" min="0" max="80" step="1" value="0" aria-label="Drive duty cycle percent"></div>
 
 <h2>Steering motor (MX08L)</h2>
 <div class="seg" id="ssel"><button data-d="-1">&#9664; Left</button><button data-d="0" class="on">Off</button><button data-d="1">Right &#9654;</button></div>
-<div class="sl"><output id="sv"></output><input type="range" id="sd" min="0" max="100" step="1" value="0" aria-label="Steering duty cycle percent"></div>
+<div class="sl"><output id="sv"></output><input type="range" id="sd" min="0" max="80" step="1" value="0" aria-label="Steering duty cycle percent"></div>
 
 <h2>LEDs</h2>
 <div class="row"><button id="la">LED A</button><button id="lb">LED B</button><button id="stop">All off (Space)</button></div>

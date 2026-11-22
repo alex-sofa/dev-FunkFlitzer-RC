@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test.js && node test-mjpeg.js"
+    "test": "node test.js && node test-mjpeg.js && node test-track.js && node test-udp.js"
   },
   "dependencies": {
     "ws": "^8.18.0"
