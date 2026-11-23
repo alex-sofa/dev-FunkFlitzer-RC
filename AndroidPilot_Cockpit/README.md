@@ -12,6 +12,7 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
 | `index.html` (open `/`) | **Lounge**: choose a mode, see which cars are online, music player |
 | `cockpit.html` | one car, full screen (the page described below) |
 | `split.html` | 2-4 cars on one screen, one player per car |
+| `view.html` | **VIEW**: watch every Wi-Fi camera car and track camera of the lobby, no control (button **VIEW** in the lounge) |
 
 * **Online:** the lobby asks the relay (`GET /api/rooms?lobby=...&password=...`) which cars exist. A car is a room that has a sender (the phone) and whose name does
   not end in `-rear`; it is **free** while nobody receives from it. "Drive the next free car" opens the cockpit of the first free car (natural order
@@ -20,6 +21,13 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
 * **Splitscreen:** 2, 3 or 4 players. The views get the free cars first; missing cars show "waiting for sender" and connect when a phone appears in
   that room. Player 1 can use the keyboard (WASD/arrows, Enter arm, Space stop) or gamepad 1, players 2-4 use gamepad 2-4 (one button press makes the
   browser see a pad). A arms, B stops, triggers drive. **F** fills/fits the pictures, **H** help. Control starts on, every car still has to be armed.
+* **Split screen in the cockpit and the VIEW page:** the cockpit shows every Wi-Fi camera car (ESPPilot) and every track camera of the lobby, not only the own car.
+  Default is **2x2** equally sized tiles (two cameras sit side by side); the own car has a **red frame** and the tag "YOU". Key **V** (or the "Layout" button) switches to **1 + 3**: one large
+  picture (80 % of the width) and the others as thumbnails in a column on the right (20 %); a click on a tile makes it the large one. The choice is remembered (`?layout=grid|focus` forces it).
+  The other cars are received as **spectators** (relay role `viewer`): no control, no driver slot, and a reduced frame rate for small tiles (12 fps in a crowded grid, 6 fps for thumbnails, the large tile and your own car at full rate; every JPEG stands alone, so the relay thins the frames without transcoding).
+  A Wi-Fi camera streams while anyone watches, driver or spectator. Phone cars (WebRTC) are not in the split screen yet. The cars and cameras are looked up every 3 s (`GET /api/rooms`, `/api/tracks`); tiles appear and disappear by themselves.
+  The **VIEW** page (`view.html`) is the same screen without an own car and without any control.
+* **ENTER to ARM:** while the car is linked and disarmed the cockpit shows a big green **ENTER to ARM** button in the middle (Enter, gamepad A or a click arms; it disappears while armed).
 * **Rooms limit:** the relay's `MAX_ROOMS` now defaults to 12 (cars plus rear-view phones). Change the start script of an already running relay and restart it.
 * **Music:** the lobby plays a playlist (`PLAYLIST` in `index.html`: `media/Funk Flitzer.m4a`, then `media/lobby.m4a`, then it starts again; play/pause, volume
   and title in the small player at the bottom). The files are part of the repository; a missing file is skipped, and if none loads the player says so. The player shows title and artist and has a next-song button. The music starts when the page opens; if the browser blocks sound before the first
@@ -35,7 +43,7 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
   in the cookies `cockpit_lobby` and `cockpit_password` (one year) and the user name in the browser, and the button **LOBBY <name>** in the top bar opens the popup again to change
   lobby. If the relay refuses ("Password not accepted", "Lobby not found") the popup returns. `?lobby=...&password=...` in an address is still accepted and stored; without
   anything the relay's default lobby is used, so old links `/?room=car1` keep working. A car joins its lobby with `?lobby=<Lobby>&room=<car>` (phone app URL, ESPPilot `RELAY_LOBBY`).
-* **Track cameras:** when a phone in the player's lobby runs in track camera mode, a **TRACK CAM** button appears (top left of the lobby page, top right in the cockpit below the Lobby link).
+* **Track cameras:** when a phone in the player's lobby runs in track camera mode, a **TRACK CAM** button appears (top left of the lobby page; in the cockpit and on the VIEW page the track cameras are tiles of the split screen).
   The window opens by itself when a camera appears (closing it with the x or the button keeps it closed until no camera is left); it has a drop-down of the lobby's cameras and the live picture (`trackview.js` decodes the H.264 frames with the browser's WebCodecs and draws them on a canvas;
   `trackui.js` is the widget). The picture is only received while the window is open. **WebCodecs needs a secure page: `https://` (or `localhost`).** Over plain `http://<lan-host>`
   the window says so instead of showing a picture, so use the HTTPS address (Caddy) for track cameras. The choice of camera is remembered.

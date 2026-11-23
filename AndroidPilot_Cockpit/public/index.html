@@ -145,6 +145,7 @@
   <div class="logo">COCKPIT<span>LOUNGE</span></div>
   <button type="button" class="chip" id="lobbyChip" title="Change lobby">LOBBY</button>
   <div class="chip" id="relayChip">RELAY &hellip;</div>
+  <button type="button" class="chip" id="viewChip" title="Watch all cameras of this lobby (no control)">VIEW</button>
   <label class="chip name">PLAYER
     <input id="playerName" maxlength="5" size="5" autocomplete="off" spellcheck="false" placeholder="NAME" aria-label="Player name, 5 characters at most">
   </label>
@@ -233,6 +234,7 @@ const pageUrl = (page, extra) => CockpitLogin.url(page, extra, auth);
 $('lobbyChip').innerHTML = 'LOBBY <b></b>';
 $('lobbyChip').querySelector('b').textContent = auth.lobby || 'Default';
 $('lobbyChip').onclick = () => CockpitLogin.prompt({ reason: 'change' });
+$('viewChip').onclick = () => { location.href = pageUrl('view.html', {}); };
 
 // ---- map: the cars sit at fixed spots of the traced map (x, y in the 1740 x 1002 map space) ----
 const MAP_W = 1740, MAP_H = 1002;

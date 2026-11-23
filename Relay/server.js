@@ -156,6 +156,7 @@ const server = http.createServer((req, res) => {
     const prefix = roomKey(lb.lobby, '');
     const list = [...rooms].filter(([key]) => key.startsWith(prefix)).map(([key, r]) => ({
       room: key.slice(prefix.length), sender: !!r.sender, receiver: !!r.receiver,
+      viewers: r.viewers.size,   // spectators (view page, other drivers' split screens)
       kind: r.sender ? r.kind : null, // 'webrtc' (phone) or 'mjpeg' (Wi-Fi camera such as ESPPilot)
       player: r.player || '', // name of the person watching/driving (empty if none or not given)
       // last GPS fix the phone reported (null if none yet); age in seconds
@@ -177,11 +178,28 @@ const server = http.createServer((req, res) => {
 
 // maxPayload: a JPEG frame of a Wi-Fi camera is tens of KB; anything above 1 MiB is not a frame.
 const wss = new WebSocketServer({ server, maxPayload: 1024 * 1024 });
-const rooms = new Map(); // name -> { sender, receiver, kind, pos, player }
+const rooms = new Map(); // name -> { sender, receiver, viewers: Set (spectators, no control), kind, pos, player }
 
 // Wi-Fi camera senders (ESPPilot, kind "mjpeg") send each JPEG frame as one binary message. If the browser's socket has
 // this much unsent data a frame is dropped instead of queued: the picture stays current, the delay does not grow.
 const MAX_BUFFERED_BYTES = 512 * 1024;
+
+/**
+ * One JPEG frame of a Wi-Fi camera goes to the driver (receiver) and to every spectator (viewer) of the room.
+ * A spectator may ask for fewer frames per second ({type:'rate', fps}): every JPEG stands alone, so thinning needs no transcoding.
+ */
+function fanout(room, frame) {
+  const rx = room.receiver;
+  if (rx && rx.readyState === rx.OPEN && rx.bufferedAmount < MAX_BUFFERED_BYTES) rx.send(frame, { binary: true });
+  if (!room.viewers.size) return;
+  const now = Date.now();
+  for (const v of room.viewers) {
+    if (v.readyState !== v.OPEN || v.bufferedAmount >= MAX_BUFFERED_BYTES) continue;
+    if (v.minGap && now - (v.lastSent || 0) < v.minGap) continue;
+    v.lastSent = now;
+    v.send(frame, { binary: true });
+  }
+}
 
 // ---- UDP video from Wi-Fi cameras ----------------------------------------------------------------------------------
 // TCP is a poor fit for a camera's video over Wi-Fi: its small window and the round trip (tens of milliseconds on Wi-Fi) cap the rate at about
@@ -226,8 +244,7 @@ function onUdp(msg, rinfo) {
   a.got++; a.bytes += msg.length - UDP_HEADER;
   if (a.got < a.count) return;
   room.asm = { id, count, got: count, parts: [], bytes: 0, done: true };   // keeps the id: late fragments of this frame do not start it again
-  const rx = room.receiver;
-  if (rx && rx.readyState === rx.OPEN && rx.bufferedAmount < MAX_BUFFERED_BYTES) rx.send(Buffer.concat(a.parts), { binary: true });
+  fanout(room, Buffer.concat(a.parts));
 }
 
 function startUdp(port, host) {
@@ -358,9 +375,8 @@ wss.on('connection', (ws, req) => {
       const room = ws.role && rooms.get(ws.room);
       if (!room || room.kind !== 'mjpeg') return;
       if (ws.role === 'sender') {
-        const rx = room.receiver;
-        if (rx && rx.readyState === rx.OPEN && rx.bufferedAmount < MAX_BUFFERED_BYTES) rx.send(raw, { binary: true });
-      } else if (raw.length <= MAX_CONTROL_BYTES) {
+        fanout(room, raw);
+      } else if (ws.role === 'receiver' && raw.length <= MAX_CONTROL_BYTES) {   // spectators cannot control
         const tx = room.sender;
         if (tx && tx.readyState === tx.OPEN) tx.send(raw, { binary: true });
       }
@@ -372,7 +388,7 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'join') {
       const role = msg.role;
-      if (role !== 'sender' && role !== 'receiver') {
+      if (role !== 'sender' && role !== 'receiver' && role !== 'viewer') {
         return send(ws, { type: 'error', reason: 'unknown role' });
       }
       if (ws.role) return; // already joined
@@ -382,8 +398,18 @@ wss.on('connection', (ws, req) => {
           send(ws, { type: 'error', reason: 'too many rooms' });
           return ws.close(4429, 'too many rooms');
         }
-        room = { sender: null, receiver: null, kind: 'webrtc', pos: null, player: '' };
+        room = { sender: null, receiver: null, viewers: new Set(), kind: 'webrtc', pos: null, player: '' };
         rooms.set(key, room);
+      }
+      // A spectator only watches: the camera's frames, no control, no WebRTC. A Wi-Fi camera streams while anyone is watching.
+      if (role === 'viewer') {
+        if (room.viewers.size >= MAX_VIEWERS) { send(ws, { type: 'error', reason: 'too many viewers' }); return ws.close(4429, 'too many viewers'); }
+        ws.role = 'viewer'; ws.room = key; ws.minGap = 0;
+        room.viewers.add(ws);
+        send(ws, { type: 'joined', role, room: roomName, lobby: lb.lobby });
+        console.log(`[+] ${key}: viewer joined (${room.viewers.size})`);
+        if (room.sender && room.kind === 'mjpeg') { send(ws, { type: 'sender-info', kind: 'mjpeg' }); send(room.sender, { type: 'peer-joined' }); }
+        return;
       }
       if (room[role]) {
         send(ws, { type: 'error', reason: `${role} already connected` });
@@ -400,10 +426,10 @@ wss.on('connection', (ws, req) => {
       console.log(`[+] ${key}: ${role} joined${role === 'sender' && room.kind === 'mjpeg' ? ' (mjpeg camera)' : ''}`);
 
       // The browser assumes a phone (WebRTC); for a Wi-Fi camera it is told, so it shows JPEG frames instead.
-      if (room.sender && room.receiver && room.kind === 'mjpeg') send(room.receiver, { type: 'sender-info', kind: 'mjpeg' });
+      if (room.sender && room.kind === 'mjpeg') for (const w of role === 'sender' ? [room.receiver, ...room.viewers] : [room.receiver]) send(w, { type: 'sender-info', kind: 'mjpeg' });
       // The sender creates the offer, so tell it whenever a receiver is present
       // (whichever side joined last). A Wi-Fi camera starts streaming frames on this message.
-      if (room.sender && room.receiver) send(room.sender, { type: 'peer-joined' });
+      if (room.sender && (room.receiver || (room.kind === 'mjpeg' && room.viewers.size))) send(room.sender, { type: 'peer-joined' });
       return;
     }
 
@@ -428,6 +454,12 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    // A spectator asks for at most `fps` frames per second (0 = all of them): small tiles do not need the full rate.
+    if (msg.type === 'rate') {
+      if (ws.role === 'viewer') { const f = Number(msg.fps); ws.minGap = Number.isFinite(f) && f > 0 ? Math.round(1000 / Math.min(60, f)) - 5 : 0; }
+      return;
+    }
+
     // The receiver may change its player name while connected: {type:'name', name}.
     if (msg.type === 'name') {
       const room = rooms.get(ws.room);
@@ -444,13 +476,19 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     const room = ws.role && rooms.get(ws.room);
-    if (room && room[ws.role] === ws) {
+    if (room && ws.role === 'viewer') {
+      if (!room.viewers.delete(ws)) return;
+      console.log(`[-] ${ws.room}: viewer left (${room.viewers.size})`);
+      if (room.sender && room.kind === 'mjpeg' && !room.receiver && !room.viewers.size) send(room.sender, { type: 'peer-left' });   // nobody watches: the camera stops
+      if (!room.sender && !room.receiver && !room.viewers.size) rooms.delete(ws.room);
+    } else if (room && room[ws.role] === ws) {
       room[ws.role] = null;
       if (ws.role === 'sender') { room.pos = null; room.kind = 'webrtc'; dropUdpKey(room); } // a position of a phone that left is no longer true
       if (ws.role === 'receiver') room.player = '';
       console.log(`[-] ${ws.room}: ${ws.role} left`);
-      send(room[ws.role === 'sender' ? 'receiver' : 'sender'], { type: 'peer-left' });
-      if (!room.sender && !room.receiver) rooms.delete(ws.room);
+      if (ws.role === 'sender') { for (const w of [room.receiver, ...room.viewers]) send(w, { type: 'peer-left' }); }
+      else if (!(room.kind === 'mjpeg' && room.viewers.size)) send(room.sender, { type: 'peer-left' });   // spectators keep a Wi-Fi camera streaming
+      if (!room.sender && !room.receiver && !room.viewers.size) rooms.delete(ws.room);
     }
   });
 });

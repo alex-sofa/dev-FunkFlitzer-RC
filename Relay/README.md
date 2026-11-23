@@ -9,6 +9,7 @@ Relay/
 ├── server.js     the relay (WebSocket signaling, GET /api/rooms, static files with Range support)
 ├── test.js       tests: rooms, lobbies and passwords, TURN credentials, API, positions, player names, static serving
 ├── test-mjpeg.js tests: Wi-Fi camera senders (JPEG frames, control frames, status, backpressure)
+├── test-viewers.js tests: spectators of a Wi-Fi camera (fan-out, no control, frame rate, camera start / stop)
 └── package.json
 ```
 
@@ -23,6 +24,10 @@ dropped). The browser is told with `{"type":"sender-info","kind":"mjpeg"}`; the 
 streaming on them. A browser socket with more than 512 KB unsent data gets frames dropped instead of queued, so the delay cannot grow. `GET /api/rooms`
 lists the `kind` of every car. A `{"type":"status","text":...}` message from the camera is forwarded to the browser for the cockpit's status line.
 `node test-mjpeg.js` tests all of this.
+
+**Spectators:** `{"type":"join","role":"viewer"}` joins a room as a viewer (up to `MAX_VIEWERS`, default 20, per room; only the lobby password applies). The camera's frames (WebSocket or UDP) go to the driver and to every viewer;
+a viewer can send nothing to the car, does not take the receiver slot and may send `{"type":"rate","fps":N}` to receive at most N frames per second (0 = all; JPEGs stand alone, so the relay just skips frames).
+The camera gets `peer-joined` when the first viewer or the driver arrives and `peer-left` only when the last of them is gone, so it streams while anyone watches. `GET /api/rooms` lists the `viewers` count. Used by the split screen of the cockpit and by `view.html`. `node test-viewers.js` tests it.
 
 ## Run and test
 
@@ -52,10 +57,11 @@ Every car is one room (`?room=car1`), a rear-view phone another (`car1-rear`). A
 | both | `offer`, `answer`, `candidate` | relayed to the other side of the room |
 | sender -> relay | `{type:'position', lat, lon, acc?, spd?, brg?}` | last GPS fix, stored per room (not relayed) |
 | receiver -> relay | `{type:'name', name}` | change the player name |
+| client -> relay | `{type:'join', role:'viewer'}` / `{type:'rate', fps}` | spectator of a Wi-Fi camera car; frame rate limit for it |
 
 ## HTTP
 
-`GET /api/lobbies` (no login) -> `{default, lobbies: [{name, protected}]}` for the drop-down; `GET /api/rooms?lobby=<Lobby>&password=...` -> `{rooms: [{room, sender, receiver, player, pos}], maxRooms}`; `pos` is the last GPS fix
+`GET /api/lobbies` (no login) -> `{default, lobbies: [{name, protected}]}` for the drop-down; `GET /api/rooms?lobby=<Lobby>&password=...` -> `{rooms: [{room, sender, receiver, viewers, kind, player, pos}], maxRooms}`; `pos` is the last GPS fix
 (`lat, lon, acc, spd, brg, age` in seconds) or `null`. The lobby uses it to find free cars, the minimap to draw all cars.
 Everything else is the static web frontend.
 

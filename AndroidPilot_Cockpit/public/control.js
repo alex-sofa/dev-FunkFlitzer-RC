@@ -186,7 +186,10 @@
     render();
     // What is going out right now (steering / throttle in percent, -100..100), for the inputs display.
     const state = () => ({ enabled, armed, lights, steer: enabled ? outSteer : 0, throttle: enabled ? outThrottle : 0 });
-    return { attach, detach, setEnabled, state, isEnabled: () => enabled, isArmed: () => armed };
+    // arm(): the on-screen "ENTER to ARM" button; linked(): the control channel to the car is open
+    const arm = () => { if (enabled) armed = true; };
+    const linked = () => !!(dc && dc.readyState === 'open');
+    return { attach, detach, setEnabled, state, arm, linked, isEnabled: () => enabled, isArmed: () => armed };
   }
 
   api.createController = createController;

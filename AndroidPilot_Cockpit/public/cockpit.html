@@ -10,7 +10,6 @@
     font: 14px/1.4 system-ui, sans-serif; }
   #wrap { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
   video { background: #000; }
-  #v, #mj { max-width: 100%; max-height: 100%; background: #000; }
   #mj[hidden] { display: none; }
   .panel { position: absolute; padding: 8px 10px; border-radius: 6px; background: var(--panel);
     font: 12px/1.5 ui-monospace, monospace; white-space: pre; }
@@ -52,6 +51,20 @@
     white-space: normal; padding: 16px 22px; z-index: 5; }
   #taken.open { display: block; }
 
+  /* the dominant arm button: shown while the car is linked and disarmed (Enter, gamepad A or a click arms) */
+  #armBtn { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 4; display: none;
+    padding: 26px 56px; border: 4px solid #fff; border-radius: 16px; background: #1e9e4a; color: #fff; cursor: pointer;
+    font: 800 clamp(28px, 5vw, 64px)/1.1 system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,.35), 0 10px 40px rgba(0,0,0,.6); animation: armPulse 1.4s ease-in-out infinite; }
+  #armBtn.show { display: block; }
+  #armBtn kbd { font-size: .8em; padding: 2px 14px; border-color: #fff; background: rgba(0,0,0,.28); color: #fff; }
+  @keyframes armPulse { 50% { transform: translate(-50%, -50%) scale(1.04); } }
+  @media (prefers-reduced-motion: reduce) { #armBtn { animation: none; } }
+
+  /* layout switch of the split screen (key V) */
+  #layoutBtn { top: 8px; right: 96px; z-index: 3; border: 0; color: var(--accent); cursor: pointer; font: 13px system-ui, sans-serif; white-space: normal; }
+  #layoutBtn:hover { color: #fff; }
+
   /* bottom: control status (left), connection stats (right) */
   #ctl { bottom: 8px; left: 8px; }
   body:not(.mapoff) #ctl { bottom: 206px; }   /* the minimap (250 x 190) sits in the bottom left corner */
@@ -84,8 +97,10 @@
 </head>
 <body>
 <div id="wrap">
-  <video id="v" autoplay muted playsinline></video>
-  <canvas id="mj" hidden></canvas><!-- picture of a Wi-Fi camera car (ESPPilot): JPEG frames -->
+  <div id="stage"><!-- split screen: MultiView puts the own car's picture (the two elements below) and the other cameras in tiles -->
+    <video id="v" autoplay muted playsinline></video>
+    <canvas id="mj" hidden></canvas><!-- picture of a Wi-Fi camera car (ESPPilot): JPEG frames -->
+  </div>
 
 
   <div id="leftcol">
@@ -104,11 +119,14 @@
     <div class="acc"><span>lights</span><div class="bar" id="bar-lights"><i></i></div><b id="val-lights">OFF</b></div>
   </div>
 
+  <button id="armBtn" type="button"><kbd>ENTER</kbd> to ARM</button>
+
   <div id="mirror"><video id="rear" autoplay muted playsinline></video><span>REAR</span></div>
 
   <div id="minimap"></div>
   <div id="timer">0.000</div>
   <a id="lobbyLink" class="panel" href="index.html">&larr; Lobby</a>
+  <button id="layoutBtn" class="panel" type="button" title="Switch the split screen layout (V)">Layout: 2x2</button>
   <div id="taken" class="panel">This car was just taken by another player.<br>Going back to the lobby&hellip;</div>
   <div id="ctl" class="panel"></div>
   <div id="hud" class="panel"><span id="status">connecting…</span>
@@ -127,6 +145,7 @@
       <tr><td><kbd>Enter</kbd></td><td>arm / disarm (the car only moves while armed)</td></tr>
       <tr><td><kbd>Space</kbd></td><td>STOP: disarm immediately</td></tr>
       <tr><td><kbd>L</kbd> &nbsp; <kbd>X</kbd></td><td>lights on / off (control must be on)</td></tr>
+      <tr><td><kbd>V</kbd></td><td>split screen layout: 2x2 tiles / one large picture with thumbnails (click a tile to enlarge it)</td></tr>
       <tr><td><kbd>T</kbd> &nbsp; <kbd>M</kbd> &nbsp; <kbd>H</kbd></td><td>latency timer &nbsp;/&nbsp; minimap &nbsp;/&nbsp; this help</td></tr>
     </table>
 
@@ -154,12 +173,12 @@
 <script src="telemetry.js"></script>
 <script src="login.js"></script>
 <script src="trackview.js"></script>
-<script src="trackui.js"></script>
 <script src="player.js"></script>
 <script src="startsound.js"></script>
 <script src="minimap.js"></script>
 <script src="mjpeg.js"></script>
 <script src="link.js"></script>
+<script src="multiview.js"></script>
 <script>
 const statusEl = document.getElementById('status');
 const statsEl = document.getElementById('stats');
@@ -169,7 +188,6 @@ const mirror = document.getElementById('mirror');
 
 const params = new URLSearchParams(location.search);
 const auth = CockpitLogin.current();   // { lobby, password } from the address (then remembered in cookies) or from the cookies
-TrackUI.mount({ auth, side: 'right', top: 120 });   // picture-in-picture of the lobby's track cameras (button appears when there is one)
 document.getElementById('lobbyLink').href = CockpitLogin.url('index.html', {}, auth);
 // Rear view from a second sender: ?rear=car1-rear (another phone running the app in that room).
 // Its back camera looks backwards and is not mirrored, so the picture is flipped like a real mirror by default;
@@ -234,6 +252,7 @@ const rc = RCControl.createController({
 const tele = CockpitTelemetry.createTelemetry(document.getElementById('tele'));
 
 // Control inputs (same look as the g-force bars): what is being sent to the car right now.
+document.getElementById('armBtn').onclick = () => rc.arm();
 (function inputsPanel() {
   const el = (id) => document.getElementById(id);
   const geo = (pct) => { const f = Math.max(-1, Math.min(1, pct / 100)); const w = Math.abs(f) * 50; return { left: f >= 0 ? 50 : 50 - w, width: w }; };
@@ -257,6 +276,7 @@ const tele = CockpitTelemetry.createTelemetry(document.getElementById('tele'));
     el('bar-lights').classList.toggle('lit', s.lights);
     el('val-lights').textContent = s.lights ? 'ON' : 'OFF';
     el('instate').textContent = s.armed ? 'ARMED' : 'disarmed (press Enter)';
+    el('armBtn').classList.toggle('show', !s.armed && rc.linked() && !helpEl.classList.contains('open'));
   }, 30);
 })();
 
@@ -292,6 +312,7 @@ function setKind(kind) {
   const cam = kind === 'mjpeg';
   document.getElementById('mj').hidden = !cam;
   video.hidden = cam;
+  document.getElementById('tele').hidden = cam;   // a Wi-Fi camera has no GPS or accelerometer
   clearInterval(mjStatsTimer);
   if (cam) {
     mjStatsTimer = setInterval(() => {
@@ -303,9 +324,18 @@ function setKind(kind) {
   }
 }
 
+// Split screen: the own car (red frame) plus every other Wi-Fi camera car and track camera of the lobby.
+const layoutBtn = document.getElementById('layoutBtn');
+const mv = MultiView.create({
+  stage: document.getElementById('stage'), auth, mine: params.get('room') || 'default',
+  ownEls: [video, document.getElementById('mj')], mode: params.get('layout') || undefined,
+  onLayout: ({ mode }) => { layoutBtn.textContent = mode === 'grid' ? 'Layout: 2x2' : 'Layout: 1 + 3'; },
+});
+layoutBtn.onclick = () => mv.toggleMode();
+
 const mainLink = CockpitLink.createLink(params.get('room'), {
   onKind: setKind,
-  onFrame: (buf) => mjView.push(buf),
+  onFrame: (buf) => { mjView.push(buf); mv.setOwnLive(true); },
   onStatus: setStatus,
   onError(reason) {
     // Someone else was faster (online mode hands out the same free car to whoever connects first):
@@ -324,6 +354,7 @@ const mainLink = CockpitLink.createLink(params.get('room'), {
     rc.detach();
     tele.detach();
     video.srcObject = null;
+    mv.setOwnLive(false);
     clearMirror(link);
     statsEl.textContent = '';
   },
@@ -340,6 +371,7 @@ const mainLink = CockpitLink.createLink(params.get('room'), {
     try { e.receiver.playoutDelayHint = 0; } catch {}
     video.srcObject = stream;
     video.play().catch(() => {});
+    mv.setOwnLive(true);
     startStats(link);
   },
 }, { auth, name: () => PlayerName.get(1) });

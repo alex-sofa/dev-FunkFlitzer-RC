@@ -9,7 +9,7 @@
 //     onDataChannel(channel)    the sender opened a data channel ("control", "telemetry")
 //     onKind(kind)              'mjpeg' when the car is a Wi-Fi camera (ESPPilot), back to 'webrtc' when it leaves
 //     onFrame(arrayBuffer)      Wi-Fi camera only: one JPEG frame
-//   }, { auth, name });     name: player name (string or function), shown in the minimap legend; link.setName() re-sends it
+//   }, { auth, name, viewer });   viewer: join as a spectator (Wi-Fi cameras only; link.setRate(fps) thins the frames); name: player name (string or function), shown in the minimap legend; link.setName() re-sends it
 (function (root) {
   'use strict';
 
@@ -20,6 +20,8 @@
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const link = { pc: null, room: room || 'default', closed: false, kind: 'webrtc' };
     let ws = null;
+    const viewer = !!(opts && opts.viewer);   // spectator: sees a Wi-Fi camera's frames, cannot control, does not take the driver's slot
+    let rate = null;
 
     // A Wi-Fi camera has no data channel: control frames and its status text travel over this signaling socket.
     // The object looks like an RTCDataChannel to control.js, so the same controller drives both kinds of car.
@@ -52,7 +54,7 @@
       if (link.closed) return;
       ws = new WebSocket(url);
       ws.binaryType = 'arraybuffer';
-      ws.onopen = () => ws.send(JSON.stringify({ type: 'join', role: 'receiver', name: currentName() }));
+      ws.onopen = () => ws.send(JSON.stringify(viewer ? { type: 'join', role: 'viewer' } : { type: 'join', role: 'receiver', name: currentName() }));
       ws.onclose = () => {
         if (link.closed) return;
         hooks.onStatus('signaling closed, retrying…');
@@ -71,7 +73,7 @@
             if (hooks.onKind) hooks.onKind(link.kind);
             if (link.kind === 'mjpeg') {
               hooks.onStatus('Wi-Fi camera connected');
-              if (hooks.onDataChannel) hooks.onDataChannel(camChannel);
+              if (hooks.onDataChannel && !viewer) hooks.onDataChannel(camChannel);   // a spectator has no control
             }
             break;
           case 'status':                                        // status line of a Wi-Fi camera (shown by control.js)
@@ -80,6 +82,7 @@
           case 'joined':
             if (Array.isArray(msg.iceServers)) iceServers = msg.iceServers;
             hooks.onStatus(`room ${msg.room}: waiting for sender…`);
+            if (viewer && rate !== null) ws.send(JSON.stringify({ type: 'rate', fps: rate }));
             break;
           case 'error':
             hooks.onStatus('server: ' + msg.reason);
@@ -112,6 +115,12 @@
       await pc.setLocalDescription(answer);
       ws.send(JSON.stringify({ type: 'answer', sdp: answer.sdp }));
     }
+
+    /** Spectator only: ask the relay for at most `fps` frames per second (0 = all). Kept across reconnects. */
+    link.setRate = (fps) => {
+      rate = fps;
+      if (viewer && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rate', fps }));
+    };
 
     /** Tell the relay a new player name (the minimap legend shows it). */
     link.setName = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'name', name: currentName() })); };

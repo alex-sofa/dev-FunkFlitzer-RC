@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>View</title>
+<style>
+  :root { color-scheme: dark; --panel: rgba(0,0,0,.62); --accent: #8fb8ff; }
+  html, body { margin: 0; height: 100%; background: #0b0d10; color: #d7dde5; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #wrap { position: relative; height: 100%; }
+  .panel { position: absolute; z-index: 5; padding: 6px 12px; border-radius: 6px; background: var(--panel); font: 13px system-ui, sans-serif; }
+  #badge { top: 8px; left: 8px; font-weight: 800; letter-spacing: .12em; }
+  #badge span { color: #9aa4b1; font-weight: 400; letter-spacing: 0; margin-left: 8px; }
+  #lobbyLink { top: 8px; right: 8px; color: var(--accent); text-decoration: none; }
+  #lobbyLink:hover, #layoutBtn:hover { color: #fff; }
+  #layoutBtn { top: 8px; right: 96px; border: 0; color: var(--accent); cursor: pointer; }
+  #none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: #77808d; font: 18px system-ui, sans-serif; pointer-events: none; }
+  #none[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage"></div>
+  <div id="none">No camera is online in this lobby yet &hellip;</div>
+  <div id="badge" class="panel">VIEW<span>watching only, no control</span></div>
+  <a id="lobbyLink" class="panel" href="index.html">&larr; Lobby</a>
+  <button id="layoutBtn" class="panel" type="button" title="Switch the layout (V)">Layout: 2x2</button>
+</div>
+<script src="login.js"></script>
+<script src="mjpeg.js"></script>
+<script src="trackview.js"></script>
+<script src="link.js"></script>
+<script src="multiview.js"></script>
+<script>
+// Every Wi-Fi camera car and track camera of the lobby, as spectator: nothing here can steer a car or take a driver's slot.
+const params = new URLSearchParams(location.search);
+const auth = CockpitLogin.current();
+document.getElementById('lobbyLink').href = CockpitLogin.url('index.html', {}, auth);
+const layoutBtn = document.getElementById('layoutBtn');
+const mv = MultiView.create({
+  stage: document.getElementById('stage'), auth, mode: params.get('layout') || undefined,
+  onLayout: ({ mode, count }) => {
+    layoutBtn.textContent = mode === 'grid' ? 'Layout: 2x2' : 'Layout: 1 + 3';
+    document.getElementById('none').hidden = count > 0;
+  },
+});
+layoutBtn.onclick = () => mv.toggleMode();
+</script>
+</body>
+</html>

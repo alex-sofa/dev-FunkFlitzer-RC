@@ -149,8 +149,8 @@ const get = (path) => new Promise((res) => http.get(
   const listed = JSON.parse(api.body);
   assert.strictEqual(listed.maxRooms, 2);
   const byName = Object.fromEntries(listed.rooms.map((r) => [r.room, r]));
-  assert.deepStrictEqual(byName.carA, { room: 'carA', sender: true, receiver: true, kind: 'webrtc', player: '', pos: null });
-  assert.deepStrictEqual(byName.carB, { room: 'carB', sender: true, receiver: false, kind: 'webrtc', player: '', pos: null });
+  assert.deepStrictEqual(byName.carA, { room: 'carA', sender: true, receiver: true, viewers: 0, kind: 'webrtc', player: '', pos: null });
+  assert.deepStrictEqual(byName.carB, { room: 'carB', sender: true, receiver: false, viewers: 0, kind: 'webrtc', player: '', pos: null });
   console.log('ok  /api/lobbies, /api/rooms lists the rooms of one lobby with sender/receiver state, needs the lobby password');
 
   // GPS positions: only the sender can report, they show up in /api/rooms, bad values are ignored
