@@ -1,4 +1,4 @@
-// DC motor driver output (OUTPUT_HBRIDGE=1): the car's own driver chips (MX1919 drive, MX08L steering) are driven through their logic inputs.
+﻿// DC motor driver output (OUTPUT_HBRIDGE=1): the car's own driver chips (MX1919 drive, MX08L steering) are driven through their logic inputs.
 //
 //   one motor = two inputs INA / INB:  INA PWM + INB low = one way ("forward" / "right"),  INB PWM + INA low = the other,  both low = coast
 //   lights    = two low-side LEDs: on = pin driven low, off = open input (the LED anodes are on the car's 3 V converter; GPIO4 of the AI-Thinker also
@@ -197,7 +197,7 @@ inline bool webSet(int dm, int dd, int sm, int sd, bool la, bool lb, bool cockpi
     *error = "The Cockpit is driving the car (control frames are arriving): the test page is refused.";
     return false;
   }
-  auto clampDrive = [](int v) { return (uint8_t)(v < 0 ? 0 : (v > DRIVE_MAX_DUTY ? DRIVE_MAX_DUTY : v)); };   // soft limit
+  auto clampDrive = [](int v) { return (uint8_t)(v < 0 ? 0 : (v > DRIVE_MAX_DUTY ? DRIVE_MAX_DUTY : v)); };
   auto clampSteer = [](int v) { return (uint8_t)(v < 0 ? 0 : (v > STEER_MAX_DUTY ? STEER_MAX_DUTY : v)); };
   st().drive.dir = (int8_t)(dm > 0 ? 1 : (dm < 0 ? -1 : 0));
   st().drive.duty = st().drive.dir ? clampDrive(dd) : 0;
@@ -268,18 +268,18 @@ input[type=range]{width:100%;height:2.2rem;accent-color:var(--acc);touch-action:
 <h1>ESPPilot motors</h1>
 <p class="sub"><a href="/">Firmware update</a> &middot; <a href="/cam">Camera</a> &middot; <span id="conn">connecting ...</span></p>
 <dl id="info"></dl>
-<p class="warn">Wheels off the ground. The sliders set the PWM duty cycle (0 to 80 %, the soft limit; the motors need about 50 % to move) of each motor. When this page stops sending (closed, tab hidden, connection lost) everything goes off. Refused while the Cockpit is driving.</p>
+<p class="warn">Wheels off the ground. The sliders set the PWM duty cycle (0 to 100 %; the motors need about 50 % to move) of each motor. When this page stops sending (closed, tab hidden, connection lost) everything goes off. Refused while the Cockpit is driving.</p>
 <div class="row"><label><input type="checkbox" id="live"> <b>Send commands</b></label>
 <label><input type="checkbox" id="spring" checked> Sliders spring back to 0 on release</label></div>
 <div id="msg" role="status" aria-live="polite"></div>
 
 <h2>Drive motor (MX1919)</h2>
 <div class="seg" id="dsel"><button data-d="-1">&#9660; Reverse</button><button data-d="0" class="on">Off</button><button data-d="1">&#9650; Forward</button></div>
-<div class="sl"><output id="dv"></output><input type="range" id="dd" min="0" max="80" step="1" value="0" aria-label="Drive duty cycle percent"></div>
+<div class="sl"><output id="dv"></output><input type="range" id="dd" min="0" max="100" step="1" value="0" aria-label="Drive duty cycle percent"></div>
 
 <h2>Steering motor (MX08L)</h2>
 <div class="seg" id="ssel"><button data-d="-1">&#9664; Left</button><button data-d="0" class="on">Off</button><button data-d="1">Right &#9654;</button></div>
-<div class="sl"><output id="sv"></output><input type="range" id="sd" min="0" max="80" step="1" value="0" aria-label="Steering duty cycle percent"></div>
+<div class="sl"><output id="sv"></output><input type="range" id="sd" min="0" max="100" step="1" value="0" aria-label="Steering duty cycle percent"></div>
 
 <h2>LEDs</h2>
 <div class="row"><button id="la">LED A</button><button id="lb">LED B</button><button id="stop">All off (Space)</button></div>

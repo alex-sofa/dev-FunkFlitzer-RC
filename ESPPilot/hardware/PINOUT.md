@@ -42,32 +42,33 @@ polarity of the battery and of the buck output checked, motor supply of the car 
 
 ![ESP32-S3 camera board: pinout for soldering](esp32s3-wiring.svg)
 
-Listed by **GPIO number**: the position on the header depends on your board and is not drawn (find the number printed on the board). The model is not confirmed
-yet; the layout is the one in `camera_pins.h` (ESP32-S3-EYE), which many boards share. **Check your board's schematic against the notes before soldering.**
+Listed **in the order of the two header rows** (vendor pinout, [tinkered.ai](https://tinkered.ai/components/esp32-s3-wroom-freenove)): hold the board so that the **3V3 / TX end is at the top**.
+Left row from top to bottom: `3V3, EN, IO4, IO5, IO6, IO7, IO15, IO16, IO17, IO18, IO8, IO3, IO46, IO9, IO10, IO11, IO12, IO13, IO14, 5V`.
+Right row from top to bottom: `IO43 (TX), IO44 (RX), IO1, IO2, IO42, IO41, IO40, IO39, IO38, IO37, IO36, IO35, IO0, IO45, IO48, IO47, IO21, IO20, IO19, GND`.
+The layout is the one in `camera_pins.h` (ESP32-S3-EYE camera pins, shared by the Freenove board). **Check the printed labels on your board before soldering**; the row order is taken from the vendor's list, not measured on the board.
 
-| ESP pin | Signal | Goes to | Part |
-|---|---|---|---|
-| GPIO14 | `STEER_INA` | MX08L INA (pin 2) | 1 kohm in series, at the ESP end |
-| GPIO21 | `STEER_INB` | MX08L INB (pin 3) | 1 kohm in series, at the ESP end |
-| GPIO41 | `DRIVE_INA` | MX1919 INA1 + INA2 (pins 2 + 6, tied together) | 1 kohm in series, at the ESP end |
-| GPIO42 | `DRIVE_INB` | MX1919 INB1 + INB2 (pins 3 + 7, tied together) | 1 kohm in series, at the ESP end |
-| GPIO38 | `LED_A` | LED cathode pad (low side) | direct |
-| GPIO39 | `LED_B` | **not used any more** (set to -1): nothing to solder here, the board's own RGB LED on GPIO48 is the second LED | none |
-| GPIO48 | `LED_RGB` | on-board RGB LED (WS2812, Freenove board): shows white while the LED switch is on (lights button, /drive LEDs) | none |
-| GPIO1 | `SHUNT_VOLTAGE` | analog pad of the R050 shunt (RC low-pass already on the car board) | direct (ADC1) |
-| GPIO2 | battery | pad of the battery voltage divider (1.639 V at 8.1 V) | direct (ADC1) |
-| 5V | power | 5 V output of the buck converter (or the board's 5V / VBUS pad) | 470 to 1000 uF across the buck output |
-| GND | ground | buck minus and battery minus side | |
+| Row, position from the top | ESP pin | Signal | Goes to | Part |
+|---|---|---|---|---|
+| left, 20 | 5V | power | 5 V output of the buck converter (or the board's 5V / VBUS pad) | 470 to 1000 uF across the buck output |
+| right, 3 | IO1 | `SHUNT_VOLTAGE` | analog pad of the R050 shunt (RC low-pass already on the car board) | direct (ADC1) |
+| right, 4 | IO2 | battery | pad of the battery voltage divider (1.639 V at 8.1 V) | direct (ADC1) |
+| right, 5 | IO42 | `DRIVE_INB` | MX1919 INB1 + INB2 (pins 3 + 7, tied together) | 1 kohm in series, at the ESP end |
+| right, 6 | IO41 | `DRIVE_INA` | MX1919 INA1 + INA2 (pins 2 + 6, tied together) | 1 kohm in series, at the ESP end |
+| right, 9 | IO38 | `LED_A` | LED cathode pad (low side) | direct |
+| right, 16 | IO47 | `STEER_INA` | MX08L INA (pin 2) | 1 kohm in series, at the ESP end |
+| right, 17 | IO21 | `STEER_INB` | MX08L INB (pin 3) | 1 kohm in series, at the ESP end |
+| right, 20 | GND | ground | buck minus and battery minus side | |
 
-GPIO47 stays free as a spare. Not used: camera GPIO 4-13 and 15-18, USB 19 / 20, strapping 0 / 3 / 45 / 46, flash and PSRAM 26-37, the SD-card D0 line GPIO40, the serial
+(`LED_B` on GPIO39 is not used any more: nothing to solder. IO48, right row position 15, is the board's own RGB LED, the second LED, nothing to solder either.)
+Every motor and LED wire is on the right row. Not used: camera GPIO 4-13 and 15-18, USB 19 / 20, strapping 0 / 3 / 45 / 46, flash and PSRAM 26-37, the SD-card D0 line GPIO40, the serial
 port 43 / 44 and GPIO48 (the RGB LED of the Freenove board).
 
 Why these pins, and what to check on your board:
 
 * GPIO1 and GPIO2 are ADC1 pins (ADC2 can fail while Wi-Fi runs): shunt and battery.
-* The motor inputs are on GPIO14, 21, 41 and 42, which nothing else uses on this layout. **Check with a meter before connecting:** with the car board disconnected, each of
+* The motor inputs are on GPIO47, 21, 41 and 42, which nothing else uses on this layout. **Check with a meter before connecting:** with the car board disconnected, each of
   these four pins must read about 0 V while the ESP is powered. A pull-up on a driver input would make a motor run.
-* The LEDs are on GPIO38 and GPIO39, which are the SD-card CMD and CLK lines of the Freenove board (the search result at esp3d.io and Freenove's documentation list
+* The external LED is on GPIO38, which is the SD-card CMD line of the Freenove board (the search result at esp3d.io and Freenove's documentation list
   GPIO38 to 40 for the SD slot and GPIO48 for the RGB LED). A pull-up there is harmless for a low-side LED (the anode is at 3.0 V, so the LED stays off), but **do not insert
   an SD card**. Off = open input, on = pin driven low.
 * The 1 kohm resistors protect the driver inputs (the car's logic ran at 3.0 V; the ESP gives 3.3 V).

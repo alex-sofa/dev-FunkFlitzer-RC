@@ -90,7 +90,7 @@
 #if OUTPUT_HBRIDGE
 // DC motor driver pins (hardware/PINOUT.md): nothing else uses them on this layout; GPIO38 / 39 are the SD slot lines of the Freenove board (low-side LEDs
 // tolerate a pull-up there; no SD card), GPIO1 / 2 are ADC1 pins for the shunt and the battery divider.
-#define PIN_STEER_INA 14
+#define PIN_STEER_INA 47   // on the right header row, next to IO21 and IO41 / IO42 (all motor wires on one side)
 #define PIN_STEER_INB 21
 #define PIN_DRIVE_INA 41
 #define PIN_DRIVE_INB 42
