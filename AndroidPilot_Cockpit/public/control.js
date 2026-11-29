@@ -43,9 +43,10 @@
   const KEY_RAMP_UP = 1.5;   // keyboard: percent per tick (50 per second) while building up: about 1 s to 75 %, gentle
   const KEY_RAMP_DOWN = 6;   // ... and while letting go: faster, so the car stops promptly
   const KEY_MAX = 75;        // keyboard: top value without boost
-  const KEY_BOOST = 100;     // keyboard: top value while Tab is held
+  const KEY_BOOST = 100;     // keyboard: top value while Shift is held
+  const STEER_RAMP = 12;     // keyboard steering stays quick: percent per tick, up to 100 %
   const DEADZONE = 0.08;
-  const DRIVE_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd', 'Tab'];   // Tab = boost modifier
+  const DRIVE_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd', 'Shift'];   // Shift = boost modifier
 
   /**
    * One controller per car.
@@ -104,6 +105,8 @@
       return cur < target ? Math.min(target, cur + step) : Math.max(target, cur - step);
     }
 
+    function steerApproach(cur, target) { return cur < target ? Math.min(target, cur + STEER_RAMP) : Math.max(target, cur - STEER_RAMP); }
+
     function pickPad() {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       if (padIndex !== null) { const p = pads[padIndex]; return p && p.connected ? p : null; }
@@ -136,10 +139,10 @@
         prevPadArm = pad.armBtn; prevPadStop = pad.stopBtn; prevPadLights = pad.lightBtn;
       }
 
-      const kMax = keys.has('Tab') ? KEY_BOOST : KEY_MAX;   // Tab held = BOOST
-      const kSt = (keys.has('ArrowRight') || keys.has('d') ? kMax : 0) - (keys.has('ArrowLeft') || keys.has('a') ? kMax : 0);
+      const kMax = keys.has('Shift') ? KEY_BOOST : KEY_MAX;   // Shift held = BOOST (throttle only, steering always quick up to 100 %)
+      const kSt = (keys.has('ArrowRight') || keys.has('d') ? 100 : 0) - (keys.has('ArrowLeft') || keys.has('a') ? 100 : 0);
       const kTh = (keys.has('ArrowUp') || keys.has('w') ? kMax : 0) - (keys.has('ArrowDown') || keys.has('s') ? kMax : 0);
-      steer = approach(steer, kSt);
+      steer = steerApproach(steer, kSt);
       throttle = approach(throttle, kTh);
 
       const st = pad && Math.abs(pad.st) > Math.abs(steer) ? pad.st : steer;
@@ -168,7 +171,7 @@
         `${armed ? 'ARMED' : 'disarmed'}  steer ${Math.round(st || 0)}  thr ${Math.round(th || 0)}  ${ch}\n` +
         `input  ${padName ? 'gamepad ' + padName : 'keyboard'}   max throttle ${maxThrottle}%\n` +
         `car    ${carStatus || '-'}\n` +
-        'keys   Enter arm/disarm   Space STOP   L / X lights   arrows/WASD drive (max 75 %, hold Tab = BOOST 100 %)   pad: A arm, B stop, X lights, RT/LT drive';
+        'keys   Enter arm/disarm   Space STOP   L / X lights   arrows/WASD drive (max 75 %, hold Shift = BOOST 100 %)   pad: A arm, B stop, X lights, RT/LT drive';
     }
 
     function disarmNow() { armed = false; steer = 0; throttle = 0; keys.clear(); if (enabled) sendBurst(); }
