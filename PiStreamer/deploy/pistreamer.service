@@ -1,0 +1,22 @@
+[Unit]
+Description=PiStreamer (camera and drive link to the relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=video gpio
+WorkingDirectory=/opt/pistreamer
+ExecStart=/opt/pistreamer/venv/bin/python -m pistreamer --config /opt/pistreamer/config.toml
+Restart=always
+RestartSec=2
+# the failsafe and the capture thread should not wait behind other work
+Nice=-5
+# stop: SIGTERM lets the program put every output to neutral
+KillSignal=SIGTERM
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

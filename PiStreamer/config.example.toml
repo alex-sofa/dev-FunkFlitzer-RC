@@ -1,0 +1,52 @@
+# PiStreamer configuration. Copy to config.toml (git ignores that file) and change what differs from the defaults in pistreamer/config.py.
+
+[relay]
+host = "192.168.178.170"   # the relay (Relay/server.js); the Cockpit is http://<host>:<port>/
+port = 8080
+room = "pi1"               # the car's room: the Cockpit opens cockpit.html?room=pi1
+# lobby = "Default"
+# password = ""
+# video = "udp"            # "ws" sends the JPEGs over the WebSocket instead (use it when UDP is blocked)
+
+[camera]
+device = "/dev/video0"
+width = 1280
+height = 720
+fps = 30
+# send_fps = 15            # send at most this many frames per second (a C920 JPEG at 720p is about 60-100 KB: 30 fps = 15-25 Mbit/s)
+# source = "test"          # without a camera: repeats a JPEG file (test_image = "/path/pic.jpg")
+
+# H.264 over WebRTC (default). Any mix of cameras, at the same time; role "main" is the driving picture, role "rear" the mirror.
+# kind = "usb"     a webcam with its own H.264 encoder (Logitech C920, C922, C930e, Brio)
+# kind = "usbenc"  a webcam without one (Logitech C270, C310): encoded on the Pi (CPU; see docs/H264.md)
+# kind = "csi"     a Raspberry Pi camera with the Pi 4's hardware encoder
+[[cameras]]
+role = "main"
+kind = "csi"
+width = 1280
+height = 720
+fps = 30
+
+[[cameras]]
+role = "rear"
+kind = "usbenc"            # e.g. a C270
+device = "/dev/video0"
+width = 320
+height = 240
+capture_width = 640        # what the camera delivers (MJPEG); the output is scaled down from it
+capture_height = 480
+fps = 15
+
+# [adapt]                  # quality adaptation to the link, see pistreamer/adapt.py
+# enabled = true
+
+[drive]
+mode = "hbridge"           # "hbridge" | "servo" | "none" (video only)
+# gpiochip = 4             # Raspberry Pi 5
+# pins in BCM numbers, see docs/PINOUT.md:
+# drive_ina = 17
+# drive_inb = 27
+# steer_ina = 22
+# steer_inb = 23
+# steer_invert = false     # true if "right" steers left
+# drive_invert = false     # true if "forward" runs backwards
