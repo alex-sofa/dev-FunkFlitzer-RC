@@ -6,9 +6,12 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test.js && node test-mjpeg.js && node test-track.js && node test-udp.js && node test-viewers.js"
+    "test": "node test.js && node test-mjpeg.js && node test-track.js && node test-udp.js && node test-viewers.js && node test-sfu.js"
   },
   "dependencies": {
     "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "werift": "0.29.1"
   }
 }

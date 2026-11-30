@@ -4,7 +4,8 @@
 // Layouts:  grid  = equally sized tiles (2 x 2 for up to four cameras);
 //           focus = one large tile (80 % of the width) and the others as thumbnails in a column on the right (20 %, three slots high).
 // The driver's own car (`mine`, shown with the elements the page already has) gets a red frame; every other car is received as a spectator
-// (relay role "viewer": no control), at a reduced frame rate when its tile is small. The page decides what else is on top.
+// (relay role "viewer": no control): a Wi-Fi camera's JPEG frames (thinned when the tile is small) or, for a WebRTC car with the relay's media forwarder, a video track.
+// The car sends one stream whatever the number of viewers. The page decides what else is on top.
 // The pure layout helpers are also loaded by Node for tests (module.exports).
 (function (root) {
   'use strict';
@@ -109,13 +110,24 @@
 
     function addCar(room, player) {
       const t = addTile('car:' + room, room + (player ? ' · ' + player : ''), false);
+      // Two kinds of car: a Wi-Fi camera sends JPEG frames (canvas); a WebRTC car whose stream the relay copies (sfu) gives a video track (video element).
       const canvas = document.createElement('canvas');
+      const video = document.createElement('video');
+      video.muted = true; video.autoplay = true; video.playsInline = true; video.hidden = true;
+      t.inner.insertBefore(video, t.inner.firstChild);
       t.inner.insertBefore(canvas, t.inner.firstChild);
       const mj = root.Mjpeg.createView(canvas);
       const link = root.CockpitLink.createLink(room, {
         onStatus() {},
-        onTeardown() { mj.clear(); t.el.classList.remove('live'); },
-        onFrame(buf) { mj.push(buf); t.el.classList.add('live'); },
+        onTeardown() { mj.clear(); video.srcObject = null; video.hidden = true; canvas.hidden = false; t.el.classList.remove('live'); },
+        onFrame(buf) { canvas.hidden = false; video.hidden = true; mj.push(buf); t.el.classList.add('live'); },
+        onTrack(e) {
+          if ((e.streams[0] && e.streams[0].id === 'rear') || e.track.id === 'rear0') return;   // a tile shows the main camera
+          video.srcObject = e.streams[0] || new MediaStream([e.track]);
+          video.hidden = false; canvas.hidden = true;
+          video.play().catch(() => {});
+          t.el.classList.add('live');
+        },
         onError(reason) { if (reason === 'bad password' || reason === 'unknown lobby') root.CockpitLogin.prompt({ reason }); },
       }, { auth, viewer: true });
       t.setRate = (fps) => link.setRate(fps);
@@ -166,7 +178,7 @@
       if (dead) return;
       let changed = false;
       if (cars) {
-        const live = new Map(cars.filter((c) => c.sender && c.kind === 'mjpeg' && ('car:' + c.room) !== ownKey).map((c) => [c.room, c]));
+        const live = new Map(cars.filter((c) => c.sender && (c.kind === 'mjpeg' || c.sfu) && ('car:' + c.room) !== ownKey).map((c) => [c.room, c]));
         for (const [room, c] of live) {
           if (!tiles.has('car:' + room)) { addCar(room, c.player); changed = true; } else if (tiles.get('car:' + room).label) tiles.get('car:' + room).label(c.player);
         }

@@ -91,6 +91,15 @@ const nonBinary = (ws) => ws.inbox.filter((m) => !m.binary);
   assert.deepStrictEqual(nonBinary(v3).pop(), { type: 'peer-left' });
   console.log('ok  /api/rooms counts spectators, camera leaving is announced');
 
+  // a spectator's signaling never reaches a phone's sender (it would disturb the peer connection with the driver)
+  const phone = await open('pcar'); join(phone, 'sender'); await next(phone);
+  const pv = await open('pcar'); join(pv, 'viewer'); await next(pv);
+  for (const m of [{ type: 'offer', sdp: 'x' }, { type: 'answer', sdp: 'x' }, { type: 'candidate', candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host', sdpMid: '0', sdpMLineIndex: 0 }]) pv.send(JSON.stringify(m));
+  await wait(150);
+  assert.strictEqual(phone.inbox.length, 0, 'nothing from a spectator reaches the phone');
+  console.log('ok  a spectator cannot signal a phone');
+  phone.close(); pv.close();
+
   v3.close(); await wait(100);
   server.close();
   setTimeout(() => process.exit(0), 100);

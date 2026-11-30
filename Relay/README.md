@@ -7,9 +7,11 @@ frontend from [`../AndroidPilot_Cockpit/public`](../AndroidPilot_Cockpit/README.
 ```
 Relay/
 ├── server.js     the relay (WebSocket signaling, GET /api/rooms, static files with Range support)
+├── sfu.js        the media forwarder: copies the one WebRTC stream of a car to the driver and to every spectator (needs the npm package werift)
 ├── test.js       tests: rooms, lobbies and passwords, TURN credentials, API, positions, player names, static serving
 ├── test-mjpeg.js tests: Wi-Fi camera senders (JPEG frames, control frames, status, backpressure)
 ├── test-viewers.js tests: spectators of a Wi-Fi camera (fan-out, no control, frame rate, camera start / stop)
+├── test-sfu.js   tests: the media forwarder (signaling, key frames, spectators, control channel bridge, watchers)
 └── package.json
 ```
 
@@ -28,6 +30,32 @@ lists the `kind` of every car. A `{"type":"status","text":...}` message from the
 **Spectators:** `{"type":"join","role":"viewer"}` joins a room as a viewer (up to `MAX_VIEWERS`, default 20, per room; only the lobby password applies). The camera's frames (WebSocket or UDP) go to the driver and to every viewer;
 a viewer can send nothing to the car, does not take the receiver slot and may send `{"type":"rate","fps":N}` to receive at most N frames per second (0 = all; JPEGs stand alone, so the relay just skips frames).
 The camera gets `peer-joined` when the first viewer or the driver arrives and `peer-left` only when the last of them is gone, so it streams while anyone watches. `GET /api/rooms` lists the `viewers` count. Used by the split screen of the cockpit and by `view.html`. `node test-viewers.js` tests it.
+
+## Media forwarder: one stream from a WebRTC car, many viewers (`sfu.js`)
+
+A WebRTC car normally has one peer-to-peer stream to its driver, so nobody else can watch it without the car sending more streams over its Wi-Fi. A car that joins with
+`{"type":"join","role":"sender","sfu":true}` (PiStreamer does) sends **one** stream to the relay instead, and the relay copies it:
+
+```
+car --(one WebRTC connection)--> relay --(one WebRTC connection per browser)--> driver    video main + rear, data channel "control"
+                                                                            \--> viewers   video main only (view page, split screens)
+```
+
+* The relay is the car's "receiver": it tells the car at once to make its offer (`peer-joined`) and answers it. For every browser it makes an offer of its own, so the
+  **cockpit needs no change**: the driver gets the same offer a phone would send (stream ids `main` and `rear`, data channel `control`); a viewer gets the main video only, no channel.
+* RTP packets are copied as they are (no decoding, no encoding; payload type and SSRC rewritten, header extensions dropped). A browser starts at a key frame: the relay waits for
+  the next one and asks the car (picture loss request), at most once per 700 ms however many browsers ask; lost packets on a browser's leg are repaired from the relay's own history
+  (128 packets), not from the car.
+* The data channel `control` is bridged: the driver's control frames go to the car, the car's status text to the driver. Viewers never get a channel.
+* The car is told how many browsers watch, `{"type":"watchers","count":n}`; with 0 it can stop sending (PiStreamer does: **a car nobody watches sends nothing**).
+* `GET /api/rooms` lists such a car with `"sfu": true`; the view page and the split screens show these cars next to the Wi-Fi cameras (relay role `viewer`, which now also gets
+  `iceServers` in `joined` and an `offer` from the relay). A car without `sfu` (a phone) is unchanged: peer to peer, no spectators, and a spectator's signaling never reaches it.
+* An older relay (or one without werift) ignores the flag: the car then works peer to peer as before.
+
+Needs the npm package `werift` (pure TypeScript, MIT; listed as an optional dependency: `npm install` installs it, the relay runs without it, then without this feature; it works on Node 20 although it
+declares Node 22). Environment: `SFU=off` switches it off, `SFU_PORT_RANGE=40000-40100` limits the UDP ports of the media connections (open them in a firewall), `SFU_HOST_ADDRESSES=1.2.3.4`
+advertises extra addresses (a public IP). Resources: about 90 MB of memory and no measurable CPU for one car with two viewers (packets are only copied and re-encrypted). Not done: thinning the stream
+per viewer (a weak viewer sees loss instead; temporal layers from the car would allow it), a key frame cache for faster joins, players outside the LAN (needs the UDP ports reachable). `node test-sfu.js` tests it.
 
 ## Run and test
 
@@ -57,7 +85,9 @@ Every car is one room (`?room=car1`), a rear-view phone another (`car1-rear`). A
 | both | `offer`, `answer`, `candidate` | relayed to the other side of the room |
 | sender -> relay | `{type:'position', lat, lon, acc?, spd?, brg?}` | last GPS fix, stored per room (not relayed) |
 | receiver -> relay | `{type:'name', name}` | change the player name |
-| client -> relay | `{type:'join', role:'viewer'}` / `{type:'rate', fps}` | spectator of a Wi-Fi camera car; frame rate limit for it |
+| client -> relay | `{type:'join', role:'viewer'}` / `{type:'rate', fps}` | spectator of a Wi-Fi camera car or of a car with the media forwarder; frame rate limit for it (Wi-Fi cameras) |
+| sender -> relay | `{type:'join', role:'sender', sfu:true}` | the car sends one stream to the relay, which copies it to everybody who watches (see "Media forwarder") |
+| relay -> sender | `{type:'watchers', count}` | how many browsers watch (forwarder only); 0 = the car can stop sending |
 
 ## HTTP
 

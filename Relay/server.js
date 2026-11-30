@@ -35,6 +35,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const dgram = require('dgram');
+const sfuLib = require('./sfu');   // media forwarder for WebRTC cars that ask for it (sender join with sfu:true); needs the npm package werift
 const { WebSocketServer } = require('ws');
 
 // Timestamp every log line (helps correlate with the phone's logcat).
@@ -64,6 +65,17 @@ function lobbyOf(params) {
   return { lobby, error: null, status: 200 };
 }
 const roomKey = (lobby, room) => lobby + '/' + room;
+
+// The media forwarder (sfu.js): a WebRTC car that joins with sfu:true sends ONE stream to this relay, which copies it to the driver and to every spectator.
+// SFU=off disables it; SFU_PORT_RANGE=40000-40100 limits the UDP ports it uses (firewall); SFU_HOST_ADDRESSES=a.b.c.d lists extra addresses to advertise (public IP).
+const SFU_PORT_RANGE = (process.env.SFU_PORT_RANGE || '').split('-').map(Number);
+const sfu = sfuLib.available() && process.env.SFU !== 'off'
+  ? sfuLib.createSfu({
+    log: (...a) => console.log(...a),
+    portRange: SFU_PORT_RANGE.length === 2 && SFU_PORT_RANGE.every(Number.isFinite) ? SFU_PORT_RANGE : undefined,
+    hostAddresses: (process.env.SFU_HOST_ADDRESSES || '').split(',').map((s) => s.trim()).filter(Boolean),
+  })
+  : null;
 
 // ---- track cameras ----------------------------------------------------------------------------------------------
 // Frame (binary WebSocket message, camera -> relay -> every viewer):  byte 0: 1 = key frame (starts with SPS + PPS), 0 = delta frame;
@@ -161,6 +173,8 @@ const server = http.createServer((req, res) => {
       player: r.player || '', // name of the person watching/driving (empty if none or not given)
       // last GPS fix the phone reported (null if none yet); age in seconds
       pos: r.pos ? { lat: r.pos.lat, lon: r.pos.lon, acc: r.pos.acc, spd: r.pos.spd, brg: r.pos.brg, age: Math.round((now - r.pos.at) / 1000) } : null,
+      // a WebRTC car whose stream the relay copies to spectators (sfu.js): it can be watched in the view page and the split screens
+      ...(r.sender && r.sfu ? { sfu: true } : {}),
     }));
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ rooms: list, maxRooms: MAX_ROOMS }));
@@ -398,7 +412,7 @@ wss.on('connection', (ws, req) => {
           send(ws, { type: 'error', reason: 'too many rooms' });
           return ws.close(4429, 'too many rooms');
         }
-        room = { sender: null, receiver: null, viewers: new Set(), kind: 'webrtc', pos: null, player: '' };
+        room = { sender: null, receiver: null, viewers: new Set(), kind: 'webrtc', pos: null, player: '', sfu: false };
         rooms.set(key, room);
       }
       // A spectator only watches: the camera's frames, no control, no WebRTC. A Wi-Fi camera streams while anyone is watching.
@@ -406,9 +420,10 @@ wss.on('connection', (ws, req) => {
         if (room.viewers.size >= MAX_VIEWERS) { send(ws, { type: 'error', reason: 'too many viewers' }); return ws.close(4429, 'too many viewers'); }
         ws.role = 'viewer'; ws.room = key; ws.minGap = 0;
         room.viewers.add(ws);
-        send(ws, { type: 'joined', role, room: roomName, lobby: lb.lobby });
+        send(ws, { type: 'joined', role, room: roomName, lobby: lb.lobby, ...(room.sfu ? { iceServers: iceServers() } : {}) });
         console.log(`[+] ${key}: viewer joined (${room.viewers.size})`);
-        if (room.sender && room.kind === 'mjpeg') { send(ws, { type: 'sender-info', kind: 'mjpeg' }); send(room.sender, { type: 'peer-joined' }); }
+        if (room.sfu && sfu) sfu.hub(key).addClient(ws, 'viewer');   // the relay makes the offer (sfu.js); the car is not asked for anything
+        else if (room.sender && room.kind === 'mjpeg') { send(ws, { type: 'sender-info', kind: 'mjpeg' }); send(room.sender, { type: 'peer-joined' }); }
         return;
       }
       if (room[role]) {
@@ -420,13 +435,27 @@ wss.on('connection', (ws, req) => {
       room[role] = ws;
       if (role === 'receiver') room.player = cleanName(msg.name);
       // A sender is a phone (WebRTC, the default) or a Wi-Fi camera that streams JPEG frames over this socket ("mjpeg").
-      if (role === 'sender') room.kind = msg.kind === 'mjpeg' ? 'mjpeg' : 'webrtc';
+      if (role === 'sender') {
+        room.kind = msg.kind === 'mjpeg' ? 'mjpeg' : 'webrtc';
+        room.sfu = !!sfu && room.kind === 'webrtc' && !!msg.sfu;   // the car asks the relay to copy its one stream to everybody who watches
+      }
       const udpKey = role === 'sender' && room.kind === 'mjpeg' && udpSocket ? newUdpKey(room) : undefined;   // see "UDP video" above
       send(ws, { type: 'joined', role, room: roomName, lobby: lb.lobby, iceServers: iceServers(), ...(udpKey ? { udpKey } : {}) });
       console.log(`[+] ${key}: ${role} joined${role === 'sender' && room.kind === 'mjpeg' ? ' (mjpeg camera)' : ''}`);
 
       // The browser assumes a phone (WebRTC); for a Wi-Fi camera it is told, so it shows JPEG frames instead.
       if (room.sender && room.kind === 'mjpeg') for (const w of role === 'sender' ? [room.receiver, ...room.viewers] : [room.receiver]) send(w, { type: 'sender-info', kind: 'mjpeg' });
+      if (room.sfu && sfu) {
+        // The relay is the car's receiver: the car is told at once to make its offer, and every browser gets an offer from the relay (sfu.js).
+        const hub = sfu.hub(key);
+        if (role === 'sender') {
+          hub.attachCar(ws);
+          send(ws, { type: 'peer-joined' });
+          if (room.receiver) hub.addClient(room.receiver, 'receiver');
+          for (const v of room.viewers) hub.addClient(v, 'viewer');
+        } else if (role === 'receiver') hub.addClient(ws, 'receiver');
+        return;
+      }
       // The sender creates the offer, so tell it whenever a receiver is present
       // (whichever side joined last). A Wi-Fi camera starts streaming frames on this message.
       if (room.sender && (room.receiver || (room.kind === 'mjpeg' && room.viewers.size))) send(room.sender, { type: 'peer-joined' });
@@ -469,6 +498,15 @@ wss.on('connection', (ws, req) => {
 
     if (['offer', 'answer', 'candidate'].includes(msg.type)) {
       const room = rooms.get(ws.room);
+      if (room && room.sfu && sfu) {   // signaling with the relay's media forwarder: the car answers/offers with the relay, each browser with its own connection
+        const hub = sfu.hub(ws.room);
+        const fail = (e) => console.log(`[sfu] ${ws.room}: ${msg.type} from ${ws.role} failed: ${e.message}`);
+        if (ws.role === 'sender') { if (msg.type === 'offer') hub.carOffer(msg.sdp).catch(fail); else if (msg.type === 'candidate') hub.carCandidate(msg).catch(fail); }
+        else if (msg.type === 'answer') hub.clientAnswer(ws, msg.sdp).catch(fail);
+        else if (msg.type === 'candidate') hub.clientCandidate(ws, msg).catch(fail);
+        return;
+      }
+      if (ws.role === 'viewer') return;   // a spectator never signals: its offer / answer / candidate must not reach a phone (or any sender)
       console.log(`[=] ${ws.room}: ${ws.role} -> ${msg.type}${msg.type === 'candidate' ? ' ' + describeCandidate(msg.candidate) : ''}`);
       send(room && room[ws.role === 'sender' ? 'receiver' : 'sender'], msg);
     }
@@ -478,17 +516,24 @@ wss.on('connection', (ws, req) => {
     const room = ws.role && rooms.get(ws.room);
     if (room && ws.role === 'viewer') {
       if (!room.viewers.delete(ws)) return;
+      if (sfu && sfu.peek(ws.room)) sfu.peek(ws.room).removeClient(ws);
       console.log(`[-] ${ws.room}: viewer left (${room.viewers.size})`);
       if (room.sender && room.kind === 'mjpeg' && !room.receiver && !room.viewers.size) send(room.sender, { type: 'peer-left' });   // nobody watches: the camera stops
-      if (!room.sender && !room.receiver && !room.viewers.size) rooms.delete(ws.room);
+      if (!room.sender && !room.receiver && !room.viewers.size) { rooms.delete(ws.room); if (sfu) sfu.drop(ws.room); }
     } else if (room && room[ws.role] === ws) {
       room[ws.role] = null;
+      if (sfu && sfu.peek(ws.room)) {
+        if (ws.role === 'sender') sfu.peek(ws.room).detachCar(ws);
+        else if (ws.role === 'receiver') sfu.peek(ws.room).removeClient(ws);
+      }
+      const wasSfu = room.sfu;
+      if (ws.role === 'sender') room.sfu = false;
       if (ws.role === 'sender') { room.pos = null; room.kind = 'webrtc'; dropUdpKey(room); } // a position of a phone that left is no longer true
       if (ws.role === 'receiver') room.player = '';
       console.log(`[-] ${ws.room}: ${ws.role} left`);
       if (ws.role === 'sender') { for (const w of [room.receiver, ...room.viewers]) send(w, { type: 'peer-left' }); }
-      else if (!(room.kind === 'mjpeg' && room.viewers.size)) send(room.sender, { type: 'peer-left' });   // spectators keep a Wi-Fi camera streaming
-      if (!room.sender && !room.receiver && !room.viewers.size) rooms.delete(ws.room);
+      else if (!wasSfu && !(room.kind === 'mjpeg' && room.viewers.size)) send(room.sender, { type: 'peer-left' });   // spectators keep a Wi-Fi camera streaming; the relay's forwarder keeps the car's stream up
+      if (!room.sender && !room.receiver && !room.viewers.size) { rooms.delete(ws.room); if (sfu) sfu.drop(ws.room); }
     }
   });
 });
@@ -513,4 +558,4 @@ if (require.main === module) {
 server.on('listening', () => { const a = server.address(); if (a && typeof a === 'object') startUdp(a.port, a.address); });   // UDP video: the same port number as HTTP
 server.on('close', () => { if (udpSocket) { try { udpSocket.close(); } catch { /* closed */ } udpSocket = null; } });
 
-module.exports = { server, wss, rooms, tracks };
+module.exports = { server, wss, rooms, tracks, sfu };

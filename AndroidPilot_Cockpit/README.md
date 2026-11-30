@@ -12,7 +12,7 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
 | `index.html` (open `/`) | **Lounge**: choose a mode, see which cars are online, music player |
 | `cockpit.html` | one car, full screen (the page described below) |
 | `split.html` | 2-4 cars on one screen, one player per car |
-| `view.html` | **VIEW**: watch every Wi-Fi camera car and track camera of the lobby, no control (button **VIEW** in the lounge) |
+| `view.html` | **VIEW**: watch every Wi-Fi camera car, every WebRTC car whose stream the relay copies (PiStreamer, see [Relay/README.md](../Relay/README.md) "Media forwarder") and track camera of the lobby, no control (button **VIEW** in the lounge) |
 
 * **Online:** the lobby asks the relay (`GET /api/rooms?lobby=...&password=...`) which cars exist. A car is a room that has a sender (the phone) and whose name does
   not end in `-rear`; it is **free** while nobody receives from it. "Drive the next free car" opens the cockpit of the first free car (natural order
@@ -21,7 +21,7 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
 * **Splitscreen:** 2, 3 or 4 players. The views get the free cars first; missing cars show "waiting for sender" and connect when a phone appears in
   that room. Player 1 can use the keyboard (WASD/arrows, Enter arm, Space stop) or gamepad 1, players 2-4 use gamepad 2-4 (one button press makes the
   browser see a pad). A arms, B stops, triggers drive. **F** fills/fits the pictures, **H** help. Control starts on, every car still has to be armed.
-* **Split screen in the cockpit and the VIEW page:** the cockpit shows every Wi-Fi camera car (ESPPilot) and every track camera of the lobby, not only the own car.
+* **Split screen in the cockpit and the VIEW page:** the cockpit shows every Wi-Fi camera car (ESPPilot), every WebRTC car with the relay's media forwarder (PiStreamer: its one stream is copied by the relay, the car's Wi-Fi traffic does not grow with the number of viewers) and every track camera of the lobby, not only the own car. Phone cars (peer to peer) are not shown.
   Default is **2x2** equally sized tiles (two cameras sit side by side); the own car has a **red frame** and the tag "YOU". Key **V** (or the "Layout" button) switches to **1 + 3**: one large
   picture (80 % of the width) and the others as thumbnails in a column on the right (20 %); a click on a tile makes it the large one. The choice is remembered (`?layout=grid|focus` forces it).
   The other cars are received as **spectators** (relay role `viewer`): no control, no driver slot, and a reduced frame rate for small tiles (12 fps in a crowded grid, 6 fps for thumbnails, the large tile and your own car at full rate; every JPEG stands alone, so the relay thins the frames without transcoding).
