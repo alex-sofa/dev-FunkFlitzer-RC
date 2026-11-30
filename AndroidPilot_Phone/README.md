@@ -31,6 +31,7 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 |---|---|
 | Camera dropdown | Baseline (libwebrtc Camera2, 30 fps, default), low-latency 30 fps, high-speed 120 / 240 fps (sends 60) |
 | Preview | camera preview on the phone screen (off saves GPU and heat) |
+| Spectators | the app joins the relay with `sfu: true`: it sends **one** stream to the relay's media forwarder, which copies it to the driver and to every spectator (VIEW page, split screens); with nobody watching the encoders are off and nothing is sent. An older relay ignores this and the phone works peer to peer as before |
 | Sensors (accel + GPS) | data channel `telemetry` to the browser; GPS fixes also go to the relay for the map of all cars |
 | Remote control (USB) | data channel `control` and the USB serial link to the bridge |
 | Rear-view camera | front camera as a second video track (not possible on every phone, see the root README) |

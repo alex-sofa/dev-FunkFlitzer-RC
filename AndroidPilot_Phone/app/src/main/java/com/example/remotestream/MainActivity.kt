@@ -550,7 +550,10 @@ class MainActivity : AppCompatActivity() {
         val sig = SignalingClient(object : SignalingClient.Listener {
             override fun onOpen() {
                 runOnUiThread { setStatus("Connected to signaling, waiting for receiver…") }
-                signaling?.send(JSONObject().put("type", "join").put("role", "sender"))
+                // sfu: send ONE stream to the relay, which copies it to the driver and to every spectator (VIEW, split screens); the
+                // phone's Wi-Fi uplink does not grow with the number of watchers. A relay without the forwarder ignores the flag
+                // and the old peer-to-peer connection to the driver is used.
+                signaling?.send(JSONObject().put("type", "join").put("role", "sender").put("sfu", true))
             }
 
             override fun onMessage(msg: JSONObject) {
@@ -636,6 +639,8 @@ class MainActivity : AppCompatActivity() {
             "peer-left" -> { setStatus("Receiver left, waiting…"); streamer?.onPeerLeft() }
             "answer" -> streamer?.onAnswer(msg.getString("sdp"))
             "candidate" -> streamer?.onRemoteCandidate(msg)
+            // Forwarder only: how many browsers watch. At 0 the picture is not encoded or sent at all.
+            "watchers" -> streamer?.setWatchers(msg.optInt("count", -1))
         }
     }
 

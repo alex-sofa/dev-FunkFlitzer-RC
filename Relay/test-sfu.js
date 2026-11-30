@@ -16,7 +16,10 @@ const H264 = () => new w.RTCRtpCodecParameters({
   rtcpFeedback: [{ type: 'nack' }, { type: 'nack', parameter: 'pli' }, { type: 'goog-remb' }],
   parameters: 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f',
 });
-const cfg = () => ({ iceServers: [], codecs: { audio: [], video: [H264()] } });
+const VP8 = () => new w.RTCRtpCodecParameters({
+  mimeType: 'video/VP8', clockRate: 90000, payloadType: 96,
+  rtcpFeedback: [{ type: 'nack' }, { type: 'nack', parameter: 'pli' }, { type: 'goog-remb' }] });
+const cfg = () => ({ iceServers: [], codecs: { audio: [], video: [H264(), VP8()] } });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond, ms = 8000, what = 'condition') => { const t0 = Date.now(); while (!cond()) { if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await wait(25); } };
 const open = (room) => new Promise((resolve, reject) => {
@@ -32,6 +35,13 @@ const rooms = () => new Promise((res) => http.get(`http://127.0.0.1:${server.add
 const DELTA = Buffer.from([0x41, 0x9a, 1, 2, 3, 4]);
 const STAP = Buffer.from([0x78, 0x00, 0x03, 0x67, 0x42, 0xc0, 0x00, 0x02, 0x68, 0xce]);
 const IDR = Buffer.from([0x65, 0x88, 0x84, 9, 9, 9]);
+// VP8 (the Android app's rear-view picture): descriptor byte S=1 partition 0, then the frame header whose bit 0 is 0 for a key frame
+const VP8KEY = Buffer.from([0x10, 0x00, 1, 2, 3, 4]);
+const VP8DELTA = Buffer.from([0x10, 0x01, 1, 2, 3, 4]);
+const VP8KEY_EXT = Buffer.from([0x90, 0xc0, 0x80, 0x05, 7, 0x00, 1, 2, 3]);   // X, I (15 bit id) and L extension bytes in front of a key frame header
+assert(sfuLib.startsKeyframe(VP8KEY, 'vp8') && sfuLib.startsKeyframe(VP8KEY_EXT, 'vp8'), 'VP8 key frame start');
+assert(!sfuLib.startsKeyframe(VP8DELTA, 'vp8') && !sfuLib.startsKeyframe(Buffer.from([0x00, 0x00, 1, 2, 3, 4]), 'vp8'), 'VP8 delta or continuation packet is no key frame start');
+console.log('ok  VP8 key frame detection');
 let seq = 100;
 const rtp = (sender, payload, ts) => sender.sendRtp(new w.RtpPacket(new w.RtpHeader({
   version: 2, payloadType: 98, sequenceNumber: seq++ & 0xffff, timestamp: ts, ssrc: sender.ssrc, marker: true }), payload));
@@ -42,10 +52,12 @@ async function makeCar(room) {
   const car = { ws, pc, pli: 0, watchers: [], ctrlRx: [], joined: null, answered: false };
   car.main = pc.addTrack(new w.MediaStreamTrack({ kind: 'video' }), new w.MediaStream({ id: 'main' }));
   car.rear = pc.addTrack(new w.MediaStreamTrack({ kind: 'video' }), new w.MediaStream({ id: 'rear' }));
+  pc.getTransceivers().find((t) => t.sender === car.rear).setCodecPreferences([VP8(), H264()]);   // like the app: the rear camera is VP8
   car.main.onKeyFrameRequest.subscribe(() => { car.pli++; });
   car.rear.onKeyFrameRequest.subscribe(() => { car.pli++; });
   car.dc = pc.createDataChannel('control', { ordered: false, maxRetransmits: 0 });
   car.dc.onMessage.subscribe((m) => car.ctrlRx.push(Buffer.isBuffer(m) ? m : Buffer.from(m)));
+  car.tdc = pc.createDataChannel('telemetry', { ordered: false, maxRetransmits: 0 });
   pc.onIceCandidate.subscribe((c) => { if (c && ws.readyState === 1) send(ws, { type: 'candidate', ...c.toJSON() }); });
   ws.on('message', async (raw) => {
     const m = JSON.parse(raw.toString());
@@ -67,7 +79,11 @@ async function makeBrowser(room, role) {
     const i = b.tracks.length; b.tracks.push(t); b.count[i] = 0; b.firstSeq[i] = null;
     t.onReceiveRtp.subscribe((p) => { b.count[i]++; if (b.firstSeq[i] === null) b.firstSeq[i] = p.payload[0] & 0x1f; });
   });
-  pc.onDataChannel.subscribe((dc) => { b.dc = dc; dc.onMessage.subscribe((m) => b.dcRx.push(String(m))); });
+  b.teleRx = [];
+  pc.onDataChannel.subscribe((dc) => {
+    if (dc.label === 'telemetry') { b.tdc = dc; dc.onMessage.subscribe((m) => b.teleRx.push(String(m))); return; }
+    b.dc = dc; dc.onMessage.subscribe((m) => b.dcRx.push(String(m)));
+  });
   pc.onIceCandidate.subscribe((c) => { if (c && ws.readyState === 1) send(ws, { type: 'candidate', ...c.toJSON() }); });
   ws.on('message', async (raw) => {
     const m = JSON.parse(raw.toString());
@@ -109,12 +125,13 @@ async function makeBrowser(room, role) {
   console.log('ok  a new browser makes the relay ask the car for a key frame');
 
   // ---- media: delta pictures are not forwarded to a browser that has not seen a key picture; from the key picture on everything is ----
-  for (let i = 0; i < 5; i++) { await rtp(car.main, DELTA, 1000 + i * 3000); await rtp(car.rear, DELTA, 1000 + i * 3000); }
+  for (let i = 0; i < 5; i++) { await rtp(car.main, DELTA, 1000 + i * 3000); await rtp(car.rear, VP8DELTA, 1000 + i * 3000); }
   await wait(200);
   assert.deepStrictEqual(driver.count.slice(0, 2), [0, 0], 'nothing before a key picture');
   await rtp(car.main, STAP, 20000); await rtp(car.main, IDR, 20000); await rtp(car.main, DELTA, 23000); await rtp(car.main, DELTA, 26000);
-  await rtp(car.rear, STAP, 20000); await rtp(car.rear, IDR, 20000);
+  await rtp(car.rear, VP8KEY, 20000); await rtp(car.rear, VP8DELTA, 23000);
   await until(() => driver.count[0] === 4 && driver.count[1] === 2, 4000, 'forwarded packets');
+  assert(/a=rtpmap:\d+ VP8\/90000/.test(driver.offer), 'the rear picture is offered as VP8');
   console.log('ok  a browser starts at a key picture; main and rear arrive on their own tracks');
 
   // ---- a spectator: main video only, no data channel, the car is told how many watch --------------------------------------------------
@@ -124,6 +141,7 @@ async function makeBrowser(room, role) {
   assert(!/^m=application/m.test(viewer.offer), 'spectators get no control channel');
   await until(() => viewer.pc.connectionState === 'connected', 8000, 'viewer connected');
   await until(() => car.watchers[car.watchers.length - 1] === 2, 2000, 'watchers count');
+  console.log('ok  (rear camera VP8 is forwarded from its key frame on)');
   console.log('ok  a spectator gets the main video only and the car is told 2 are watching');
 
   const pliBefore = car.pli;
@@ -153,6 +171,12 @@ async function makeBrowser(room, role) {
   await until(() => driver.dcRx.length === 1, 3000, 'status at the driver');
   assert.strictEqual(driver.dcRx[0], 'PiStreamer armed=1 thr=20');
   assert.strictEqual(viewer.dc, null, 'a spectator never gets the channel');
+  await until(() => driver.tdc && driver.tdc.readyState === 'open' && car.tdc.readyState === 'open', 4000, 'telemetry channel open');
+  car.tdc.send('{\"ax\":1.5}');
+  await until(() => driver.teleRx.length === 1, 3000, 'telemetry at the driver');
+  assert.strictEqual(driver.teleRx[0], '{\"ax\":1.5}');
+  assert.strictEqual(viewer.tdc, undefined, 'spectators get no telemetry');
+  console.log('ok  the phone\'s telemetry channel reaches the driver');
   console.log('ok  control frames go to the car, status text to the driver, spectators have no channel');
 
   // ---- a spectator leaves: the car is told; nothing else changes -----------------------------------------------------------------------

@@ -405,13 +405,34 @@ class WebRtcStreamer(
         }
     }
 
+    /**
+     * Media forwarder (relay joined with sfu=true): number of browsers that watch, -1 = unknown (older relay, peer to peer).
+     * With nobody watching the encoders are switched off (RtpEncodingParameters.active), so the car sends nothing on the
+     * Wi-Fi and the phone saves the battery; the next watcher switches them on and the relay asks for a key picture.
+     */
+    @Volatile private var watchers = -1
+    fun setWatchers(count: Int) {
+        watchers = count
+        applyActive()
+    }
+
+    private fun applyActive() {
+        val on = watchers != 0
+        for (s in peerConnection?.senders ?: return) {
+            val p = s.parameters
+            if (p.encodings.none { it.active != on }) continue
+            p.encodings.forEach { it.active = on }
+            s.setParameters(p)
+        }
+    }
+
     /** Called once connected: cap bitrate and prefer dropping resolution over frame rate. */
     private fun applySenderTuning() {
         val senders = peerConnection?.senders ?: return
         // The rear-view track is tiny: cap its rate and bitrate so it never takes room from the main picture.
         senders.firstOrNull { it.track()?.id() == REAR_TRACK_ID }?.let { rear ->
             val rp = rear.parameters
-            rp.encodings.forEach { enc -> enc.maxBitrateBps = REAR_MAX_BITRATE_BPS; enc.maxFramerate = REAR_FPS }
+            rp.encodings.forEach { enc -> enc.maxBitrateBps = REAR_MAX_BITRATE_BPS; enc.maxFramerate = REAR_FPS; enc.active = watchers != 0 }
             rear.setParameters(rp)
         }
         val sender = senders.firstOrNull { it.track()?.kind() == "video" && it.track()?.id() != REAR_TRACK_ID } ?: return
@@ -422,6 +443,7 @@ class WebRtcStreamer(
             enc.maxBitrateBps = MAX_BITRATE_BPS
             enc.minBitrateBps = MIN_BITRATE_BPS
             enc.maxFramerate = cameraMode.sendFps
+            enc.active = watchers != 0
         }
         sender.setParameters(params)
     }
@@ -541,6 +563,7 @@ class WebRtcStreamer(
 
         val sb = StringBuilder()
         sb.append("peer $peerState   ice $iceState\n")
+        if (watchers >= 0) sb.append(if (watchers == 0) "view  relay forwarder, nobody watching: not sending\n" else "view  relay forwarder, $watchers watching (one stream from this phone)\n")
         val lowLatency = capturer as? LowLatencyCamera2Capturer
         if (lowLatency != null) sb.append(lowLatency.statusLine()).append('\n')
         else sb.append("cam   baseline (libwebrtc Camera2)\n")

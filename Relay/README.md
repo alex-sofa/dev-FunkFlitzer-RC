@@ -34,7 +34,7 @@ The camera gets `peer-joined` when the first viewer or the driver arrives and `p
 ## Media forwarder: one stream from a WebRTC car, many viewers (`sfu.js`)
 
 A WebRTC car normally has one peer-to-peer stream to its driver, so nobody else can watch it without the car sending more streams over its Wi-Fi. A car that joins with
-`{"type":"join","role":"sender","sfu":true}` (PiStreamer does) sends **one** stream to the relay instead, and the relay copies it:
+`{"type":"join","role":"sender","sfu":true}` (PiStreamer and the Android app do) sends **one** stream to the relay instead, and the relay copies it:
 
 ```
 car --(one WebRTC connection)--> relay --(one WebRTC connection per browser)--> driver    video main + rear, data channel "control"
@@ -46,16 +46,17 @@ car --(one WebRTC connection)--> relay --(one WebRTC connection per browser)--> 
 * RTP packets are copied as they are (no decoding, no encoding; payload type and SSRC rewritten, header extensions dropped). A browser starts at a key frame: the relay waits for
   the next one and asks the car (picture loss request), at most once per 700 ms however many browsers ask; lost packets on a browser's leg are repaired from the relay's own history
   (128 packets), not from the car.
-* The data channel `control` is bridged: the driver's control frames go to the car, the car's status text to the driver. Viewers never get a channel.
-* The car is told how many browsers watch, `{"type":"watchers","count":n}`; with 0 it can stop sending (PiStreamer does: **a car nobody watches sends nothing**).
+* The data channels `control` (driver -> car control frames, car -> driver status text) and `telemetry` (phone -> driver sensor data) are bridged. Viewers never get a channel.
+* Codecs: H.264 for the main camera; VP8 is accepted too, for the Android app's small rear-view picture. The relay answers each m-line with the codec the car lists first and copies packets in that codec.
+* The car is told how many browsers watch, `{"type":"watchers","count":n}`; with 0 it can stop sending (PiStreamer and the Android app do: **a car nobody watches sends nothing**).
 * `GET /api/rooms` lists such a car with `"sfu": true`; the view page and the split screens show these cars next to the Wi-Fi cameras (relay role `viewer`, which now also gets
-  `iceServers` in `joined` and an `offer` from the relay). A car without `sfu` (a phone) is unchanged: peer to peer, no spectators, and a spectator's signaling never reaches it.
+  `iceServers` in `joined` and an `offer` from the relay). A car without `sfu` (an older app version) is unchanged: peer to peer, no spectators, and a spectator's signaling never reaches it.
 * An older relay (or one without werift) ignores the flag: the car then works peer to peer as before.
 
 Needs the npm package `werift` (pure TypeScript, MIT; a regular dependency, so `npm install` installs it: npm only warns that it declares Node 22, it works on Node 20; as an *optional* dependency npm would
 skip it silently. The relay still runs without it, then without this feature). Environment: `SFU=off` switches it off, `SFU_PORT_RANGE=40000-40100` limits the UDP ports of the media connections (open them in a firewall), `SFU_HOST_ADDRESSES=1.2.3.4`
 advertises extra addresses (a public IP). Resources: about 90 MB of memory and no measurable CPU for one car with two viewers (packets are only copied and re-encrypted). Not done: thinning the stream
-per viewer (a weak viewer sees loss instead; temporal layers from the car would allow it), a key frame cache for faster joins, players outside the LAN (needs the UDP ports reachable). `node test-sfu.js` tests it.
+per viewer (a weak viewer sees loss instead; temporal layers from the car would allow it), a key frame cache for faster joins, players outside the LAN (needs the UDP ports reachable). `node test-sfu.js` tests it, `node test-phone-offer.js` the answer to an offer shaped like the app's.
 
 ## Run and test
 
