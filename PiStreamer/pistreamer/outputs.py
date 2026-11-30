@@ -10,7 +10,10 @@ driver inputs stay low while the Pi boots; if this process dies, lgpio frees the
 """
 
 
+import os
 import time
+
+SOFT_PWM_MAX_HZ = 10000   # what lgpio's software PWM can do
 
 
 class Motor:
@@ -165,11 +168,12 @@ class HBridgeOutput:
         self.lights = _Lights(gpio, cfg["led_pins"], cfg["led_active_low"])
         self.drive_pins = (cfg["drive_ina"], cfg["drive_inb"])
         self.steer_pins = (cfg["steer_ina"], cfg["steer_inb"])
+        self.hz = min(cfg["pwm_hz"], SOFT_PWM_MAX_HZ)
         self.neutral()
 
     def _motor(self, m, pins):
         ina, inb = pins
-        hz = self.c["pwm_hz"]
+        hz = self.hz
         if m.dir == 0 or m.duty <= 0:
             self.gpio.pwm(ina, hz, 0)
             self.gpio.pwm(inb, hz, 0)
@@ -200,6 +204,155 @@ class HBridgeOutput:
         self.gpio.close()
 
 
+class SysfsPwm:
+    """One channel of the Raspberry Pi's hardware PWM through the kernel (/sys/class/pwm/pwmchipN/pwmM). Needs the device tree overlay
+    `dtoverlay=pwm-2chan,...` (see docs/PINOUT.md): the PWM peripheral then drives the pin without the CPU, at any frequency (20 kHz here).
+    NOTE: the hardware keeps running when this process dies; deploy/pistreamer.service switches the channels off again (ExecStopPost)."""
+
+    def __init__(self, chip, channel, hz, root="/sys/class/pwm", wait_s=2.0):
+        base = "%s/pwmchip%d" % (root, chip)
+        self.dir = "%s/pwm%d" % (base, channel)
+        if not os.path.isdir(self.dir):
+            if not os.path.isdir(base):
+                raise OSError("no hardware PWM (%s): add the pwm-2chan overlay to /boot/firmware/config.txt and reboot" % base)
+            self._write(base + "/export", channel)
+            t0 = time.monotonic()
+            while not os.path.isdir(self.dir) or not os.access(self.dir + "/enable", os.W_OK):   # udev needs a moment to hand the files to the gpio group
+                if time.monotonic() - t0 > wait_s:
+                    raise OSError("cannot use %s (not exported or no write permission: user in group gpio? udev rule from deploy/install.sh)" % self.dir)
+                time.sleep(0.05)
+        self.period = max(1, int(round(1e9 / hz)))
+        self._enabled = None
+        self._duty = None
+        self._write(self.dir + "/enable", 0)   # duty must be below the period: duty 0 first, then the period
+        self._write(self.dir + "/duty_cycle", 0)
+        self._write(self.dir + "/period", self.period)
+        self._enabled, self._duty = False, 0
+
+    @staticmethod
+    def _write(path, value):
+        with open(path, "w") as f:
+            f.write(str(int(value)))
+
+    def set(self, duty_percent):
+        """Duty cycle 0..100 %, output on."""
+        duty = int(round(self.period * max(0.0, min(100.0, float(duty_percent))) / 100.0))
+        if duty != self._duty:
+            self._write(self.dir + "/duty_cycle", duty)
+            self._duty = duty
+        if not self._enabled:
+            self._write(self.dir + "/enable", 1)
+            self._enabled = True
+
+    def off(self):
+        """Output off: the pin idles low."""
+        if self._enabled is not False:
+            self._write(self.dir + "/enable", 0)
+            self._enabled = False
+
+
+# The four header pins that can carry a hardware PWM channel: pin -> (channel, alternate function code of the GPIO function select register)
+PWM_PINS = {12: (0, 4), 18: (0, 2), 13: (1, 4), 19: (1, 2)}   # ALT0 = 4, ALT5 = 2
+_FSEL_OUT = 1
+
+
+class GpioMem:
+    """Pin function select through /dev/gpiomem (Raspberry Pi 4, group gpio): a pin is either an output held low or connected to its PWM channel.
+    Every PWM channel reaches two pins (channel 0: GPIO12 and 18, channel 1: GPIO13 and 19); the PWM signal appears on the pin that is switched to the
+    channel. That is what lets ONE hardware channel drive either input A or input B of a motor driver, like the two PWM outputs of the ESP32."""
+
+    GPFSEL0, GPSET0, GPCLR0 = 0x00, 0x1C, 0x28
+
+    def __init__(self, path="/dev/gpiomem"):
+        import mmap
+        import struct
+        self._struct = struct
+        fd = os.open(path, os.O_RDWR | getattr(os, "O_SYNC", 0))
+        try:
+            self.m = mmap.mmap(fd, 4096, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=0)
+        finally:
+            os.close(fd)
+
+    def _fsel(self, pin, code):
+        off = self.GPFSEL0 + 4 * (pin // 10)
+        shift = 3 * (pin % 10)
+        (v,) = self._struct.unpack_from("<I", self.m, off)
+        self._struct.pack_into("<I", self.m, off, (v & ~(7 << shift)) | (code << shift))
+
+    def low(self, pin):
+        """Output, low (the level is written first: no pulse while the function changes)."""
+        self._struct.pack_into("<I", self.m, self.GPCLR0, 1 << pin)
+        self._fsel(pin, _FSEL_OUT)
+
+    def route(self, pin):
+        """Connect the pin to its PWM channel."""
+        self._fsel(pin, PWM_PINS[pin][1])
+
+    def close(self):
+        try:
+            self.m.close()
+        except Exception:
+            pass
+
+
+class HBridgeHwOutput:
+    """The same drivers and the same mapping as HBridgeOutput, with the PWM from the Pi 4's two hardware PWM channels (20 kHz, like the ESP32).
+    Each motor owns one channel and its two pins: forward = PWM on input A with B low, reverse = PWM on input B with A low, off = both low (coast):
+    exactly the ESP32 firmware. The channel's signal is switched between the two pins (GpioMem); the PWM is off while that happens."""
+
+    def __init__(self, gpio, cfg, pwm_factory=None, mux_factory=None):
+        pwm_factory, mux_factory = pwm_factory or SysfsPwm, mux_factory or GpioMem   # looked up here, so tests and callers can replace them
+        self.gpio, self.c = gpio, cfg
+        self.steer_filter = SteerFilter(cfg["steer_deadzone"], cfg["steer_hysteresis"])
+        self.lights = _Lights(gpio, cfg["led_pins"], cfg["led_active_low"])
+        self.axes = {}
+        for name in ("drive", "steer"):
+            ch, a, b = cfg[name + "_pwm_channel"], cfg[name + "_ina"], cfg[name + "_inb"]
+            if not (a in PWM_PINS and b in PWM_PINS and a != b and PWM_PINS[a][0] == ch == PWM_PINS[b][0]):
+                raise ValueError("%s: pins %d and %d are not the two pins of hardware PWM channel %d (channel 0: GPIO12 + 18, channel 1: GPIO13 + 19)" % (name, a, b, ch))
+            self.axes[name] = {"ch": ch, "a": a, "b": b, "on": 0}   # on: 0 = off, +1 = PWM on A, -1 = PWM on B
+        self.mux = mux_factory()
+        for ax in self.axes.values():
+            self.mux.low(ax["a"])
+            self.mux.low(ax["b"])
+            ax["pwm"] = pwm_factory(cfg["pwm_chip"], ax["ch"], cfg["pwm_hz"])
+        self.neutral()
+
+    def _motor(self, ax, m):
+        if m.dir == 0 or m.duty <= 0:
+            ax["pwm"].off()
+            self.mux.low(ax["a"])
+            self.mux.low(ax["b"])
+            ax["on"] = 0
+            return
+        if ax["on"] != m.dir:   # another input: PWM off, the old pin low, the new one connected to the channel
+            ax["pwm"].off()
+            live, dead = (ax["a"], ax["b"]) if m.dir > 0 else (ax["b"], ax["a"])
+            self.mux.low(dead)
+            self.mux.route(live)
+            ax["on"] = m.dir
+        ax["pwm"].set(m.duty)
+
+    def write(self, steer, throttle):
+        c = self.c
+        self._motor(self.axes["drive"], from_percent(throttle, c["drive_deadzone"], c["drive_min_duty"], c["drive_max_duty"], c["drive_invert"]))
+        self._motor(self.axes["steer"], from_percent(self.steer_filter(steer), c["steer_deadzone"], c["steer_min_duty"], c["steer_max_duty"], c["steer_invert"]))
+
+    def neutral(self):
+        self.steer_filter(0)
+        for ax in self.axes.values():
+            self._motor(ax, Motor())
+
+    def set_lights(self, on):
+        self.lights.set(on)
+
+    def close(self):
+        self.neutral()
+        self.lights.set(False)
+        self.gpio.close()
+        self.mux.close()
+
+
 class ServoOutput:
     def __init__(self, gpio, cfg):
         self.gpio, self.c = gpio, cfg
@@ -226,11 +379,17 @@ class ServoOutput:
 
 
 def create(cfg, log=print):
+    """log is also used for the fallback notice below."""
     mode = cfg["mode"]
     if mode == "none":
         return NullOutput(log)
     gpio = LgpioBackend(cfg["gpiochip"])
     if mode == "hbridge":
+        if cfg.get("pwm", "hardware") == "hardware":
+            try:
+                return HBridgeHwOutput(gpio, cfg)
+            except OSError as e:
+                log("hardware PWM not available (%s): software PWM at up to %d Hz on the same pins" % (e, SOFT_PWM_MAX_HZ))
         return HBridgeOutput(gpio, cfg)
     if mode == "servo":
         return ServoOutput(gpio, cfg)

@@ -35,7 +35,7 @@ class Signals:
 
 
 DEFAULTS = {
-    "start_bps": 2_000_000, "min_bps": 150_000, "max_bps": 4_000_000,
+    "start_bps": 2_000_000, "min_bps": 150_000, "max_bps": 5_500_000,
     "loss_down": 0.02, "loss_quiet": 0.005, "rtt_margin_ms": 60,
     "down_factor": 0.8, "up_factor": 1.08, "up_hold_s": 8.0, "down_cooldown_s": 1.5,
     "headroom": 1.25, "rear_share": 0.15, "remb_factor": 0.85, "probe_block_s": 20.0, "probe_block_max_s": 240.0,
@@ -43,6 +43,7 @@ DEFAULTS = {
 
 # Ladders (best first). Main: bitrate, frame rate and resolution steps; rear: small and cheap.
 MAIN_LADDER = [
+    Level("720p30 HQ", 1280, 720, 30, 3_500_000),   # about what the Android app sends (it gets 4 Mbit/s at most); needs a budget of 1.25 x this plus the rear camera
     Level("720p30", 1280, 720, 30, 2_000_000),
     Level("540p30", 960, 540, 30, 1_200_000),
     Level("360p30", 640, 360, 30, 600_000),

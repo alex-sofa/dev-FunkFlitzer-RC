@@ -84,4 +84,4 @@ the V4L2 ioctl numbers of a 64-bit kernel, arming and failsafe, the duty mapping
 
 * First run with the real C920 and the GPIO wiring (nothing here has seen the hardware).
 * First run with real cameras; the C920's bitrate and "key frame now" through its UVC extension unit; `request_keyframe()` on the CSI camera (Picamera2 version dependent). See [docs/H264.md](docs/H264.md).
-* Software PWM is at most 10 kHz (audible); a 20 kHz hardware PWM needs a different driver board.
+* The motor PWM is the Pi 4's hardware PWM at 20 kHz (the two PWM channels, overlay `pwm-2chan`; each motor owns one channel and both its pins, the signal goes to input A for forward and input B for reverse, as on the ESP32; see docs/PINOUT.md). Without the overlay it falls back to lgpio software PWM (at most 10 kHz, audible).

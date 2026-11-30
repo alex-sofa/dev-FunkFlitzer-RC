@@ -46,9 +46,13 @@ fps = 15
 mode = "hbridge"           # "hbridge" | "servo" | "none" (video only)
 # gpiochip = 4             # Raspberry Pi 5
 # pins in BCM numbers, see docs/PINOUT.md:
-# drive_ina = 17
-# drive_inb = 27
-# steer_ina = 22
-# steer_inb = 23
+# pwm = "hardware"          # the Pi 4's two PWM channels, 20 kHz like the ESP32 (needs dtoverlay=pwm-2chan,pin=18,func=2,pin2=13,func2=4 and a reboot);
+#                          # "software" = lgpio, at most 10 kHz (audible whine), any pins, no overlay. Without the overlay the hardware mode falls back to software.
+# pwm_hz = 20000
+# drive_ina = 12           # hardware PWM: the two inputs of a motor are the two pins of one PWM channel
+# drive_inb = 18           #   (channel 0 = GPIO12 + GPIO18 = drive, channel 1 = GPIO13 + GPIO19 = steering). Software PWM: any pins.
+# steer_ina = 13
+# steer_inb = 19
+# led_pins = [16]
 # steer_invert = false     # true if "right" steers left
 # drive_invert = false     # true if "forward" runs backwards

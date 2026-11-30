@@ -144,6 +144,39 @@ class FakeGpio:
         self.closed = True
 
 
+class FakePwm:
+    def __init__(self, chip, channel, hz):
+        self.chip, self.channel, self.hz = chip, channel, hz
+        self.duty, self.on, self.history = 0, False, []
+
+    def set(self, duty):
+        self.duty, self.on = duty, True
+        self.history.append("set")
+
+    def off(self):
+        self.on = False
+        self.history.append("off")
+
+    def is_off(self):
+        return not self.on
+
+
+class FakeMux:
+    def __init__(self):
+        self.state, self.log, self.closed = {}, [], False
+
+    def low(self, pin):
+        self.state[pin] = "low"
+        self.log.append(("low", pin))
+
+    def route(self, pin):
+        self.state[pin] = "pwm"
+        self.log.append(("route", pin))
+
+    def close(self):
+        self.closed = True
+
+
 class OutputTests(unittest.TestCase):
     def test_hbridge_pins(self):
         cfg = config.load()["drive"]
@@ -151,10 +184,11 @@ class OutputTests(unittest.TestCase):
         o = outputs.HBridgeOutput(g, cfg)
         self.assertEqual(g.pwm_calls[cfg["drive_ina"]][1], 0)
         o.write(0, 100)   # full forward: PWM on input A, input B low
-        self.assertEqual(g.pwm_calls[cfg["drive_ina"]], (cfg["pwm_hz"], 100))
+        hz = outputs.SOFT_PWM_MAX_HZ   # the default 20 kHz is for the hardware PWM: software PWM is capped
+        self.assertEqual(g.pwm_calls[cfg["drive_ina"]], (hz, 100))
         self.assertEqual(g.pwm_calls[cfg["drive_inb"]][1], 0)
         o.write(0, -100)
-        self.assertEqual(g.pwm_calls[cfg["drive_inb"]], (cfg["pwm_hz"], 100))
+        self.assertEqual(g.pwm_calls[cfg["drive_inb"]], (hz, 100))
         self.assertEqual(g.pwm_calls[cfg["drive_ina"]][1], 0)
         o.write(100, 0)
         self.assertEqual(g.pwm_calls[cfg["steer_ina"]][1], 100)
@@ -167,6 +201,119 @@ class OutputTests(unittest.TestCase):
         self.assertIn(cfg["led_pins"][0], g.released, "off = open pin")
         o.close()
         self.assertTrue(g.closed)
+
+    def _hw(self, **over):
+        cfg = dict(config.load()["drive"], **over)
+        g, made, mux = FakeGpio(), {}, FakeMux()
+
+        def factory(chip, channel, hz):
+            made[channel] = FakePwm(chip, channel, hz)
+            return made[channel]
+
+        return cfg, g, made, mux, outputs.HBridgeHwOutput(g, cfg, factory, lambda: mux)
+
+    def test_hardware_pwm_forward_reverse_and_off(self):
+        cfg, g, made, mux, o = self._hw()
+        self.assertEqual(cfg["pwm_hz"], 20000)
+        drive, steer = made[0], made[1]
+        da, db = cfg["drive_ina"], cfg["drive_inb"]
+        self.assertEqual((drive.hz, steer.hz, drive.chip), (20000, 20000, 0))
+        self.assertTrue(drive.is_off() and steer.is_off())
+        self.assertEqual({mux.state[p] for p in (da, db, cfg["steer_ina"], cfg["steer_inb"])}, {"low"}, "all four inputs low at the start")
+        o.write(0, 100)   # full forward: PWM on input A, input B low
+        self.assertEqual((mux.state[da], mux.state[db], drive.duty, drive.on), ("pwm", "low", 100, True))
+        o.write(0, 54)    # 54 % command -> duty 50 + (54 - 3) * 50 / 97 = 76
+        self.assertEqual(drive.duty, 76)
+        self.assertEqual(drive.history[-2:], ["set", "set"], "no switching off in between within one direction")
+        o.write(0, -54)   # reverse: PWM on input B, input A low; the same duty (no inversion)
+        self.assertEqual((mux.state[da], mux.state[db], drive.duty), ("low", "pwm", 76))
+        # the PWM was off while the signal moved from one pin to the other, and the old pin went low before the new one was connected
+        moves = [e for e in mux.log if e[1] in (da, db)][-2:]
+        self.assertEqual(moves, [("low", da), ("route", db)])
+        o.write(0, 100)
+        self.assertEqual((mux.state[da], mux.state[db], drive.duty), ("pwm", "low", 100))
+        o.write(0, 0)
+        self.assertTrue(drive.is_off())
+        self.assertEqual((mux.state[da], mux.state[db]), ("low", "low"))
+        o.write(100, 0)   # steering uses its own channel and pins; the drive motor is unaffected
+        sa, sb = cfg["steer_ina"], cfg["steer_inb"]
+        live = sb if cfg["steer_invert"] else sa
+        self.assertEqual((mux.state[live], steer.duty, steer.on), ("pwm", 100, True))
+        self.assertTrue(drive.is_off())
+        o.write(100, 100)
+        o.neutral()
+        self.assertTrue(drive.is_off() and steer.is_off())
+        self.assertEqual({mux.state[p] for p in (da, db, sa, sb)}, {"low"})
+        o.close()
+        self.assertTrue(g.closed and mux.closed)
+
+    def test_hardware_pwm_pins_must_belong_to_their_channel(self):
+        with self.assertRaises(ValueError):
+            self._hw(drive_ina=12, drive_inb=13)   # GPIO13 is on channel 1
+        with self.assertRaises(ValueError):
+            self._hw(steer_ina=17)                 # not a PWM pin at all
+        with self.assertRaises(ValueError):
+            self._hw(drive_pwm_channel=1)          # pins 12 / 18 are channel 0
+
+    def test_create_falls_back_to_software_pwm(self):
+        cfg = dict(config.load()["drive"], mode="hbridge")
+        msgs = []
+        real = outputs.LgpioBackend, outputs.SysfsPwm, outputs.GpioMem
+        try:
+            outputs.LgpioBackend = lambda chip: FakeGpio()
+            def missing(chip, channel, hz):
+                raise OSError("no hardware PWM")
+            outputs.SysfsPwm = missing
+            outputs.GpioMem = lambda: FakeMux()
+            o = outputs.create(cfg, log=msgs.append)
+        finally:
+            outputs.LgpioBackend, outputs.SysfsPwm, outputs.GpioMem = real
+        self.assertIsInstance(o, outputs.HBridgeOutput)
+        self.assertTrue(any("software PWM" in m for m in msgs))
+
+    def test_sysfs_pwm_writes_the_kernel_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            ch = os.path.join(root, "pwmchip0", "pwm1")
+            os.makedirs(ch)
+            for name in ("enable", "duty_cycle", "period"):
+                open(os.path.join(ch, name), "w").close()
+            def read(n):
+                with open(os.path.join(ch, n)) as f:
+                    return f.read()
+            p = outputs.SysfsPwm(0, 1, 20000, root=root)
+            self.assertEqual(read("period"), "50000")
+            self.assertEqual(read("enable"), "0")
+            p.set(50)
+            self.assertEqual((read("duty_cycle"), read("enable")), ("25000", "1"))
+            p.set(100)
+            self.assertEqual(read("duty_cycle"), "50000")
+            p.set(250)   # clamped
+            self.assertEqual(read("duty_cycle"), "50000")
+            p.off()
+            self.assertEqual(read("enable"), "0")
+            with self.assertRaises(OSError):
+                outputs.SysfsPwm(0, 0, 20000, root=root, wait_s=0.1)   # channel not exported and no kernel to export it
+            with self.assertRaises(OSError):
+                outputs.SysfsPwm(0, 0, 20000, root=os.path.join(root, "nothing"))
+
+    def test_gpiomem_register_writes(self):
+        import struct
+        mem = outputs.GpioMem.__new__(outputs.GpioMem)   # no /dev/gpiomem here: a plain buffer stands in for the register block
+        mem._struct, mem.m = struct, bytearray(4096)
+        reg = lambda off: struct.unpack_from("<I", mem.m, off)[0]
+        struct.pack_into("<I", mem.m, 4, 0xFFFFFFFF)     # GPFSEL1 (GPIO10..19) full of ones: neighbours must survive
+        mem.route(18)                                    # GPIO18: ALT5 = 0b010 at bits 24..26
+        self.assertEqual((reg(4) >> 24) & 7, 2)
+        self.assertEqual(reg(4) | (7 << 24), 0xFFFFFFFF, "the other pins keep their function")
+        mem.route(12)                                    # GPIO12: ALT0 = 0b100 at bits 6..8
+        self.assertEqual((reg(4) >> 6) & 7, 4)
+        mem.low(18)                                      # output (0b001), the level is cleared through GPCLR0 first
+        self.assertEqual((reg(4) >> 24) & 7, 1)
+        self.assertEqual(reg(0x28), 1 << 18)
+        mem.route(13); mem.route(19)
+        self.assertEqual(((reg(4) >> 9) & 7, (reg(4) >> 27) & 7), (4, 2))
+        self.assertEqual(outputs.PWM_PINS, {12: (0, 4), 18: (0, 2), 13: (1, 4), 19: (1, 2)})
 
     def test_servo_pulses(self):
         cfg = config.load()["drive"]

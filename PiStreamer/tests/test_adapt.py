@@ -42,7 +42,7 @@ class AdaptTests(unittest.TestCase):
     def test_plenty_of_bandwidth_reaches_the_best_levels(self):
         a = make()
         run(a, Link(6_000_000), 90)
-        self.assertEqual(a.level("main").name, "720p30")
+        self.assertEqual(a.level("main").name, "720p30 HQ")
         self.assertEqual(a.level("rear").name, "240p15")
 
     def test_a_drop_in_capacity_is_followed_quickly(self):
@@ -62,7 +62,7 @@ class AdaptTests(unittest.TestCase):
         self.assertLess(hist[-1], 2_000_000, "not at the top after ten seconds: one step at a time")
         self.assertGreaterEqual(hist[-1], low)
         run(a, link, 150, t0=50)
-        self.assertEqual(a.level("main").name, "720p30")
+        self.assertEqual(a.level("main").name, "720p30 HQ")
 
     def test_no_flapping_on_a_steady_link_in_between_steps(self):
         a = make()
@@ -89,7 +89,7 @@ class AdaptTests(unittest.TestCase):
             sig = link.signals(sent)
             sig.remb = int(1.6 * sent)
             a.update(sig, now=float(t))
-        self.assertEqual(a.level("main").name, "720p30")
+        self.assertEqual(a.level("main").name, "720p30 HQ")
 
     def test_an_estimate_below_what_we_send_steps_down(self):
         a = make()

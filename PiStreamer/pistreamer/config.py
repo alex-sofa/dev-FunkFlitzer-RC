@@ -25,7 +25,7 @@ DEFAULTS = {
     # Quality adaptation to the link (video = "webrtc"); the numbers are explained in adapt.py
     "adapt": {
         "enabled": True,
-        "start_bps": 2_000_000, "min_bps": 150_000, "max_bps": 4_000_000,
+        "start_bps": 2_000_000, "min_bps": 150_000, "max_bps": 5_500_000,
         "loss_down": 0.02, "rtt_margin_ms": 60, "down_factor": 0.8, "up_factor": 1.08, "up_hold_s": 8.0, "headroom": 1.25, "rear_share": 0.15,
         "debug_cap_file": "",   # testing: a file with a bit/s number simulates a bottleneck of that size (edit it while running)
     },
@@ -51,8 +51,11 @@ DEFAULTS = {
         "failsafe_ms": 250,       # no valid control frame for this long = neutral, disarmed, lights off
         "arm_max_throttle": 5,    # the throttle must be within +-5 % to arm
         # hbridge: BCM pin numbers (see docs/PINOUT.md)
-        "drive_ina": 17, "drive_inb": 27, "steer_ina": 22, "steer_inb": 23,
-        "pwm_hz": 10000,          # software PWM of the GPIO library (maximum 10 kHz)
+        "pwm": "hardware",        # "hardware": the two PWM channels of the Pi 4 (20 kHz, needs the pwm-2chan overlay) or "software" (lgpio, at most 10 kHz, any pins)
+        "pwm_chip": 0, "drive_pwm_channel": 0, "steer_pwm_channel": 1,
+        # hardware PWM: the two inputs of a motor are the two pins of its channel (channel 0: GPIO12 + 18, channel 1: GPIO13 + 19), header pins 32, 12, 33, 35
+        "drive_ina": 12, "drive_inb": 18, "steer_ina": 13, "steer_inb": 19,
+        "pwm_hz": 20000,          # the MX1919 is specified for 20 kHz (software PWM is limited to 10 kHz)
         "drive_deadzone": 3, "drive_min_duty": 50, "drive_max_duty": 100,
         "steer_deadzone": 5, "steer_min_duty": 50, "steer_max_duty": 100, "steer_hysteresis": 20,
         "drive_invert": False, "steer_invert": False,
@@ -60,7 +63,7 @@ DEFAULTS = {
         "esc_pin": 12, "servo_pin": 13, "center_us": 1500, "steer_range_us": 400, "throttle_range_us": 250, "steer_trim_us": 0,
         "throttle_invert": False,
         # lights (both modes)
-        "led_pins": [24],
+        "led_pins": [16],         # header pin 36
         "led_active_low": True,   # True: the LED is on while the pin is pulled low and the pin is left open (input) when off
     },
 }

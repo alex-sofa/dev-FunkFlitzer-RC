@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1300 1130" width="1300" height="1130" font-family="Segoe UI, Arial, sans-serif">
+<rect width="1300" height="1130" fill="#ffffff"/>
+<text x="20" y="30" font-size="19" fill="#1b1f24" text-anchor="start" font-weight="bold">PiStreamer on a Raspberry Pi 4 (hardware PWM): the 40-pin header, wires in the order of the ESP32-S3 wires</text>
+<text x="20" y="52" font-size="12" fill="#667085" text-anchor="start" font-weight="normal">Hold the Pi so that the header is at the top edge and pin 1 (3V3, square pad) is at the top left; pins run 1, 3, 5 ... in the left column and 2, 4, 6 ... in the right column.</text>
+<text x="20" y="70" font-size="12" fill="#667085" text-anchor="start" font-weight="normal">Each motor uses BOTH pins of one hardware PWM channel (channel 0: GPIO12 + 18, channel 1: GPIO13 + 19): the 20 kHz signal is switched to input A for forward, to input B for reverse.</text>
+<rect x="560" y="96" width="160" height="728" rx="10" fill="#e9f7ee" stroke="#1d8a3c" stroke-width="2"/>
+<text x="640" y="112" font-size="12" fill="#1b1f24" text-anchor="middle" font-weight="bold">Raspberry Pi 4 header</text>
+<rect x="591" y="125" width="14" height="14" fill="#d0392b" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="136" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text>
+<text x="548" y="136" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">3V3</text>
+<circle cx="682" cy="132" r="7" fill="#d0392b" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="136" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">2</text>
+<text x="732" y="136" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">5V</text>
+<circle cx="598" cy="168" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="172" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">3</text>
+<text x="548" y="172" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO2 (I2C SDA)</text>
+<circle cx="682" cy="168" r="7" fill="#d0392b" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="172" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">4</text>
+<text x="732" y="172" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">5V</text>
+<circle cx="598" cy="204" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="208" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">5</text>
+<text x="548" y="208" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO3 (I2C SCL)</text>
+<circle cx="682" cy="204" r="7" fill="#1b1f24" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="208" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">6</text>
+<text x="732" y="208" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">GND</text>
+<circle cx="598" cy="240" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="244" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">7</text>
+<text x="548" y="244" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO4</text>
+<circle cx="682" cy="240" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="244" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">8</text>
+<text x="732" y="244" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO14 (UART TX)</text>
+<circle cx="598" cy="276" r="7" fill="#1b1f24" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="280" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">9</text>
+<text x="548" y="280" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="normal">GND</text>
+<circle cx="682" cy="276" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="280" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">10</text>
+<text x="732" y="280" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO15 (UART RX)</text>
+<circle cx="598" cy="312" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="316" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">11</text>
+<text x="548" y="316" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO17</text>
+<circle cx="682" cy="312" r="7" fill="#c4321c" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="316" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">12</text>
+<text x="732" y="316" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">GPIO18 (PWM0)</text>
+<path d="M689 312 L726 312" stroke="#c4321c" stroke-width="3" fill="none"/>
+<path d="M860 312 L1010 312" stroke="#c4321c" stroke-width="3" fill="none"/>
+<text x="1018" y="316" font-size="12.5" fill="#c4321c" text-anchor="start" font-weight="bold">DRIVE_INB (PWM channel 0)</text>
+<circle cx="598" cy="348" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="352" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">13</text>
+<text x="548" y="352" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO27</text>
+<circle cx="682" cy="348" r="7" fill="#1b1f24" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="352" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">14</text>
+<text x="732" y="352" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">GND</text>
+<circle cx="598" cy="384" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="388" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">15</text>
+<text x="548" y="388" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO22</text>
+<circle cx="682" cy="384" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="388" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">16</text>
+<text x="732" y="388" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO23</text>
+<circle cx="598" cy="420" r="7" fill="#d0392b" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="424" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">17</text>
+<text x="548" y="424" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">3V3</text>
+<circle cx="682" cy="420" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="424" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">18</text>
+<text x="732" y="424" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO24</text>
+<circle cx="598" cy="456" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="460" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">19</text>
+<text x="548" y="460" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO10 (SPI MOSI)</text>
+<circle cx="682" cy="456" r="7" fill="#1b1f24" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="460" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">20</text>
+<text x="732" y="460" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">GND</text>
+<circle cx="598" cy="492" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="496" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">21</text>
+<text x="548" y="496" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO9 (SPI MISO)</text>
+<circle cx="682" cy="492" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="496" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">22</text>
+<text x="732" y="496" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO25</text>
+<circle cx="598" cy="528" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="532" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">23</text>
+<text x="548" y="532" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO11 (SPI SCLK)</text>
+<circle cx="682" cy="528" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="532" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">24</text>
+<text x="732" y="532" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO8 (SPI CE0)</text>
+<circle cx="598" cy="564" r="7" fill="#1b1f24" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="568" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">25</text>
+<text x="548" y="568" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="normal">GND</text>
+<circle cx="682" cy="564" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="568" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">26</text>
+<text x="732" y="568" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO7 (SPI CE1)</text>
+<circle cx="598" cy="600" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="604" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">27</text>
+<text x="548" y="604" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO0 (ID EEPROM)</text>
+<circle cx="682" cy="600" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="604" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">28</text>
+<text x="732" y="604" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO1 (ID EEPROM)</text>
+<circle cx="598" cy="636" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="640" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">29</text>
+<text x="548" y="640" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO5</text>
+<circle cx="682" cy="636" r="7" fill="#1b1f24" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="640" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">30</text>
+<text x="732" y="640" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">GND</text>
+<circle cx="598" cy="672" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="676" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">31</text>
+<text x="548" y="676" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO6</text>
+<circle cx="682" cy="672" r="7" fill="#e07b00" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="676" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">32</text>
+<text x="732" y="676" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">GPIO12 (PWM0)</text>
+<path d="M689 672 L726 672" stroke="#e07b00" stroke-width="3" fill="none"/>
+<path d="M860 672 L1010 672" stroke="#e07b00" stroke-width="3" fill="none"/>
+<text x="1018" y="676" font-size="12.5" fill="#e07b00" text-anchor="start" font-weight="bold">DRIVE_INA (PWM channel 0)</text>
+<circle cx="598" cy="708" r="7" fill="#1d8a3c" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="712" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">33</text>
+<text x="548" y="712" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="bold">GPIO13 (PWM1)</text>
+<path d="M591 708 L554 708" stroke="#1d8a3c" stroke-width="3" fill="none"/>
+<path d="M260 708 L410 708" stroke="#1d8a3c" stroke-width="3" fill="none"/>
+<text x="252" y="712" font-size="12.5" fill="#1d8a3c" text-anchor="end" font-weight="bold">STEER_INA (PWM channel 1)</text>
+<circle cx="682" cy="708" r="7" fill="#1b1f24" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="712" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">34</text>
+<text x="732" y="712" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">GND</text>
+<path d="M689 708 L726 708" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<path d="M860 708 L1010 708" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<text x="1018" y="712" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">GND</text>
+<circle cx="598" cy="744" r="7" fill="#1769e0" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="748" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">35</text>
+<text x="548" y="748" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="bold">GPIO19 (PWM1)</text>
+<path d="M591 744 L554 744" stroke="#1769e0" stroke-width="3" fill="none"/>
+<path d="M260 744 L410 744" stroke="#1769e0" stroke-width="3" fill="none"/>
+<text x="252" y="748" font-size="12.5" fill="#1769e0" text-anchor="end" font-weight="bold">STEER_INB (PWM channel 1)</text>
+<circle cx="682" cy="744" r="7" fill="#a07800" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="748" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">36</text>
+<text x="732" y="748" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">GPIO16</text>
+<path d="M689 744 L726 744" stroke="#a07800" stroke-width="3" fill="none"/>
+<path d="M860 744 L1010 744" stroke="#a07800" stroke-width="3" fill="none"/>
+<text x="1018" y="748" font-size="12.5" fill="#a07800" text-anchor="start" font-weight="bold">LED_A</text>
+<circle cx="598" cy="780" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="784" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">37</text>
+<text x="548" y="784" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">GPIO26</text>
+<circle cx="682" cy="780" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="784" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">38</text>
+<text x="732" y="784" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO20</text>
+<circle cx="598" cy="816" r="7" fill="#1b1f24" stroke="#1b1f24" stroke-width="1"/>
+<text x="598" y="820" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="bold">39</text>
+<text x="548" y="820" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="normal">GND</text>
+<circle cx="682" cy="816" r="7" fill="#98a2b3" stroke="#1b1f24" stroke-width="1"/>
+<text x="682" y="820" font-size="9" fill="#1b1f24" text-anchor="middle" font-weight="bold">40</text>
+<text x="732" y="820" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">GPIO21</text>
+<text x="20" y="900" font-size="15" fill="#1b1f24" text-anchor="start" font-weight="bold">Connections</text>
+<text x="20" y="924" font-size="12" fill="#667085" text-anchor="start" font-weight="bold">Header pin</text>
+<text x="130" y="924" font-size="12" fill="#667085" text-anchor="start" font-weight="bold">Signal</text>
+<text x="380" y="924" font-size="12" fill="#667085" text-anchor="start" font-weight="bold">Goes to</text>
+<text x="850" y="924" font-size="12" fill="#667085" text-anchor="start" font-weight="bold">Part</text>
+<circle cx="24" cy="942" r="5" fill="#c4321c"/>
+<text x="36" y="946" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">12  (GPIO18)</text>
+<text x="130" y="946" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold">DRIVE_INB (PWM channel 0)</text>
+<text x="380" y="946" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">MX1919 INB1 + INB2 (pins 3 + 7, tied together)</text>
+<text x="850" y="946" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">1 kohm in series, at the Pi end</text>
+<circle cx="24" cy="964" r="5" fill="#e07b00"/>
+<text x="36" y="968" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">32  (GPIO12)</text>
+<text x="130" y="968" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold">DRIVE_INA (PWM channel 0)</text>
+<text x="380" y="968" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">MX1919 INA1 + INA2 (pins 2 + 6, tied together)</text>
+<text x="850" y="968" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">1 kohm in series, at the Pi end</text>
+<circle cx="24" cy="986" r="5" fill="#1d8a3c"/>
+<text x="36" y="990" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">33  (GPIO13)</text>
+<text x="130" y="990" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold">STEER_INA (PWM channel 1)</text>
+<text x="380" y="990" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">MX08L INA (pin 2)</text>
+<text x="850" y="990" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">1 kohm in series, at the Pi end</text>
+<circle cx="24" cy="1008" r="5" fill="#1769e0"/>
+<text x="36" y="1012" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">35  (GPIO19)</text>
+<text x="130" y="1012" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold">STEER_INB (PWM channel 1)</text>
+<text x="380" y="1012" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">MX08L INB (pin 3)</text>
+<text x="850" y="1012" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">1 kohm in series, at the Pi end</text>
+<circle cx="24" cy="1030" r="5" fill="#a07800"/>
+<text x="36" y="1034" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">36  (GPIO16)</text>
+<text x="130" y="1034" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold">LED_A</text>
+<text x="380" y="1034" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">LED cathode pad (low side)</text>
+<text x="850" y="1034" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">direct</text>
+<circle cx="24" cy="1052" r="5" fill="#1b1f24"/>
+<text x="36" y="1056" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">34  (GND)</text>
+<text x="130" y="1056" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold">GND</text>
+<text x="380" y="1056" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">common GND (battery minus side, buck minus)</text>
+<text x="850" y="1056" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal"></text>
+<text x="36" y="1078" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">2  (5V)</text>
+<text x="130" y="1078" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold">power</text>
+<text x="380" y="1078" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">5 V from the buck converter (470 to 1000 uF across its output): powers the Pi</text>
+<text x="36" y="1100" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">6  (GND)</text>
+<text x="130" y="1100" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="bold">power</text>
+<text x="380" y="1100" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">GND of the buck converter (any GND pin)</text>
+<text x="20" y="1136" font-size="11.5" fill="#667085" text-anchor="start" font-weight="normal">The ESP32-S3 pads SHUNT_VOLTAGE and battery (analog) have no counterpart: the Pi has no analog input. Leave those two wires open (or add an ADS1115 on the I2C pins 3 / 5 later).</text>
+<text x="20" y="1154" font-size="11.5" fill="#667085" text-anchor="start" font-weight="normal">All five signal pins are GPIO12 to GPIO19: low while the Pi boots, so no driver input is pulled high. The four PWM pins are the only header pins of the two hardware PWM channels, so they cannot be moved.</text>
+<text x="20" y="1172" font-size="11.5" fill="#667085" text-anchor="start" font-weight="normal">Check each of the four motor pins (11, 12, 33, 35) with a meter before connecting the car board: about 0 V while the Pi is on. The Pi gives 3.3 V, the car logic ran at 3.0 V: the 1 kohm resistors protect both.</text>
+</svg>

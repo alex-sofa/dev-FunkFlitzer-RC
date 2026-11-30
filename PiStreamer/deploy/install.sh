@@ -20,6 +20,20 @@ cp -r pistreamer /opt/pistreamer/
 chown -R "$USER_NAME" /opt/pistreamer
 usermod -aG video,gpio "$USER_NAME"
 
+# Hardware PWM (20 kHz) for the motor drivers: the two PWM channels of the Pi 4 on GPIO18 (channel 0, drive) and GPIO13 (channel 1, steering).
+# Takes effect after a reboot. The overlay line must match drive_ina / steer_ina in config.toml (see docs/PINOUT.md).
+CFG=/boot/firmware/config.txt; [ -f "$CFG" ] || CFG=/boot/config.txt
+if ! grep -q "^dtoverlay=pwm-2chan" "$CFG"; then
+  printf "\n# PiStreamer: hardware PWM, channel 0 on GPIO18 (alt5), channel 1 on GPIO13 (alt0)\ndtoverlay=pwm-2chan,pin=18,func=2,pin2=13,func2=4\n" >> "$CFG"
+  echo "NOTE: added the pwm-2chan overlay to $CFG: reboot once before the first drive test"
+fi
+# the kernel creates /sys/class/pwm owned by root: hand it to the gpio group (Raspberry Pi OS does this already; plain Debian does not)
+cat > /etc/udev/rules.d/99-pistreamer-pwm.rules <<'RULE'
+SUBSYSTEM=="pwm", ACTION=="add|change", RUN+="/bin/sh -c 'chgrp -R gpio /sys%p; chmod -R g+rw /sys%p'"
+RULE
+echo 'KERNEL=="gpiomem", GROUP="gpio", MODE="0660"' > /etc/udev/rules.d/99-pistreamer-gpiomem.rules   # pin function select (Raspberry Pi OS has this rule already)
+udevadm control --reload-rules || true
+
 sed "s/^User=.*/User=$USER_NAME/;s/^Group=.*/Group=$USER_NAME/" deploy/pistreamer.service > /etc/systemd/system/pistreamer.service
 systemctl daemon-reload
 systemctl enable pistreamer

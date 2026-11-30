@@ -14,6 +14,9 @@ Restart=always
 RestartSec=2
 # the failsafe and the capture thread should not wait behind other work
 Nice=-5
+# The hardware PWM keeps running when the program dies (crash, kill -9): switch both channels off again after every stop, whatever the reason.
+# (the minus: no error when the PWM overlay is not in use)
+ExecStopPost=-/bin/sh -c 'for c in /sys/class/pwm/pwmchip0/pwm*; do echo 0 > "$c/enable"; done'
 # stop: SIGTERM lets the program put every output to neutral
 KillSignal=SIGTERM
 TimeoutStopSec=5
