@@ -16,7 +16,8 @@
 
   /* top left: GPS + accelerometer */
   /* top left column: sensors (g-force) and, below it, the control inputs: same width, same look */
-  #leftcol { position: absolute; top: 8px; left: 8px; display: grid; gap: 8px; min-width: 270px; width: max-content; }
+  #leftcol { position: absolute; top: 8px; left: 8px; display: grid; gap: 8px; width: max-content; }
+  #tele.open { min-width: 270px; }
   #leftcol .panel { position: static; white-space: normal; }
   /* control inputs: bottom centre, same look and width as the g-force panel */
   #inputs { left: 50%; bottom: 8px; transform: translateX(-50%); min-width: 270px; width: max-content; white-space: normal; }
@@ -65,11 +66,21 @@
   #layoutBtn { top: 8px; right: 96px; z-index: 3; border: 0; color: var(--accent); cursor: pointer; font: 13px system-ui, sans-serif; white-space: normal; }
   #layoutBtn:hover { color: #fff; }
 
+  /* collapsible panels (GPS and g-force, video info): only a small title bar, minimized by default; click the title or press G / I */
+  .collapsible > .ph { display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; color: var(--accent); }
+  .collapsible > .ph::before { content: "\25B8"; }
+  .collapsible.open > .ph::before { content: "\25BE"; }
+  .collapsible > .ph .hint { color: #9aa4b1; }
+  .collapsible > .ph:hover { color: #fff; }
+  .collapsible:not(.open) > .pb { display: none; }
+  .collapsible.open > .pb { margin-top: 6px; }
+
   /* bottom: control status (left), connection stats (right) */
   #ctl { bottom: 8px; left: 8px; }
   body:not(.mapoff) #ctl { bottom: 206px; }   /* the minimap (250 x 190) sits in the bottom left corner */
   #ctl:empty { display: none; }
-  #hud { bottom: 8px; right: 8px; text-align: left; }
+  #hud { bottom: 8px; right: 8px; text-align: left; white-space: normal; }
+  #hud .pb { white-space: pre; }   /* the stats text has its own line breaks */
   #status { color: var(--accent); }
 
   /* instructions popup */
@@ -111,7 +122,7 @@
   body.touch #layoutBtn { top: 8px; right: 96px; padding: 10px 12px; }
   body.touch #armBtn { padding: 22px 40px; font-size: clamp(26px, 7vw, 48px); }
 
-  @media (max-width: 760px) { #leftcol { min-width: 230px; } #rear { max-width: 36vw; } }
+  @media (max-width: 760px) { #tele.open { min-width: 230px; } #rear { max-width: 36vw; } }
 </style>
 </head>
 <body>
@@ -123,11 +134,14 @@
 
 
   <div id="leftcol">
-  <div id="tele" class="panel">
-    <div id="gps">GPS  no telemetry</div>
-    <div class="acc"><span>lateral</span><div class="bar"><i id="bar-lat"></i></div><b id="val-lat">+0.00 g</b></div>
-    <div class="acc"><span>vertical</span><div class="bar"><i id="bar-vert"></i></div><b id="val-vert">+0.00 g</b></div>
-    <div class="acc"><span>forward</span><div class="bar"><i id="bar-long"></i></div><b id="val-long">+0.00 g</b></div>
+  <div id="tele" class="panel collapsible" data-key="tele">
+    <div class="ph" role="button" aria-expanded="false" title="Show / hide (G)">GPS &amp; G-force</div>
+    <div class="pb">
+      <div id="gps">GPS  no telemetry</div>
+      <div class="acc"><span>lateral</span><div class="bar"><i id="bar-lat"></i></div><b id="val-lat">+0.00 g</b></div>
+      <div class="acc"><span>vertical</span><div class="bar"><i id="bar-vert"></i></div><b id="val-vert">+0.00 g</b></div>
+      <div class="acc"><span>forward</span><div class="bar"><i id="bar-long"></i></div><b id="val-long">+0.00 g</b></div>
+    </div>
   </div>
   </div>
 
@@ -150,8 +164,10 @@
   <button id="layoutBtn" class="panel" type="button" title="Switch the split screen layout (V)">Layout: 2x2</button>
   <div id="taken" class="panel">This car was just taken by another player.<br>Going back to the lobby&hellip;</div>
   <div id="ctl" class="panel"></div>
-  <div id="hud" class="panel"><span id="status">connecting…</span>
-<span id="stats"></span></div>
+  <div id="hud" class="panel collapsible" data-key="hud">
+    <div class="ph" role="button" aria-expanded="false" title="Video info: show / hide (I)"><span id="status">connecting…</span><span class="hint">video info</span></div>
+    <div class="pb"><span id="stats"></span></div>
+  </div>
 
   <div id="help" role="dialog" aria-label="Cockpit instructions">
     <button id="helpClose" aria-label="Close">&times;</button>
@@ -183,6 +199,7 @@
       <tr><td><kbd>L</kbd> &nbsp; <kbd>X</kbd></td><td>lights on / off (control must be on)</td></tr>
       <tr><td><kbd>V</kbd></td><td>split screen layout: 2x2 tiles / one large picture with thumbnails (click a tile to enlarge it)</td></tr>
       <tr><td><kbd>T</kbd> &nbsp; <kbd>M</kbd> &nbsp; <kbd>H</kbd></td><td>latency timer &nbsp;/&nbsp; minimap &nbsp;/&nbsp; this help</td></tr>
+      <tr><td><kbd>G</kbd> &nbsp; <kbd>I</kbd></td><td>GPS and g-force panel &nbsp;/&nbsp; video info (both are minimized by default: their small title bars open them too)</td></tr>
     </table>
 
     <h3>Gamepad</h3>
@@ -195,8 +212,8 @@
 
     <div class="note">
       The car only moves while <b>armed</b>: press <kbd>Enter</kbd> (gamepad A) to arm, <kbd>Space</kbd> (B) to stop. Leaving this window or tab disarms.
-      Top left: GPS, accelerometer (g) and your control inputs. Top centre: rear view. Bottom left: map of all cars with a legend
-      (player names are set in the lobby). Bottom right: connection stats.
+      Top left: GPS and accelerometer (g), minimized (click it or press <kbd>G</kbd>). Bottom centre: your control inputs. Top centre: rear view. Bottom left: map of all cars with a legend
+      (player names are set in the lobby). Bottom right: the connection status; click it (or press <kbd>I</kbd>) for the video info.
       The phone app needs "Remote control", "Sensors" and "Rear-view camera" switched on for those parts.
     </div>
     </div>
@@ -266,6 +283,30 @@ document.addEventListener('click', (e) => {
     closeHelp();
   }
 }, true);
+
+// Collapsible panels (GPS and g-force, video info): minimized by default; the choice is remembered. Click the title bar, or press G / I.
+const PANEL_KEY = 'cockpit.panel.';
+function paintPanel(el, open) {
+  el.classList.toggle('open', open);
+  const ph = el.querySelector('.ph');
+  if (ph) ph.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+function setPanel(el, open) {
+  paintPanel(el, open);
+  try { localStorage.setItem(PANEL_KEY + el.dataset.key, open ? '1' : '0'); } catch {}
+}
+document.querySelectorAll('.collapsible').forEach((el) => {
+  let open = false;
+  try { open = localStorage.getItem(PANEL_KEY + el.dataset.key) === '1'; } catch {}
+  paintPanel(el, open);
+  el.querySelector('.ph').onclick = () => setPanel(el, !el.classList.contains('open'));
+});
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const el = k === 'g' ? document.getElementById('tele') : k === 'i' ? document.getElementById('hud') : null;
+  if (el && !el.hidden) setPanel(el, !el.classList.contains('open'));
+});
 
 // Per-frame "arrived -> displayed" time (smoothed), from requestVideoFrameCallback metadata.
 let displayMs = 0;
@@ -382,7 +423,7 @@ function setKind(kind) {
   if (cam) {
     mjStatsTimer = setInterval(() => {
       const s = mjView.stats();
-      statsEl.textContent = `\nMJPEG  ${s.width}x${s.height} @ ${s.fps.toFixed(0)} fps\n${s.kbps.toFixed(0)} kbps   frame ${s.avgKB.toFixed(0)} KB   dropped ${s.dropped}`;
+      statsEl.textContent = `MJPEG  ${s.width}x${s.height} @ ${s.fps.toFixed(0)} fps\n${s.kbps.toFixed(0)} kbps   frame ${s.avgKB.toFixed(0)} KB   dropped ${s.dropped}`;
     }, 1000);
   } else {
     mjView.clear();
@@ -491,14 +532,14 @@ function startStats(link) {
         rttLine = `RTT ${(c.currentRoundTripTime * 1000).toFixed(0)} ms`;
       }
     });
-    statsEl.textContent = '\n' + line + rttLine;
+    statsEl.textContent = line + rttLine;
   }, 1000);
 }
 
 // Rear-room status below the stats (separate from the main link's text).
 if (rearRoom) {
   const rearStatusEl = document.createElement('div');
-  document.getElementById('hud').appendChild(rearStatusEl);
+  document.querySelector('#hud .pb').appendChild(rearStatusEl);
   setInterval(() => { rearStatusEl.textContent = rearRoomStatus; }, 500);
 }
 
