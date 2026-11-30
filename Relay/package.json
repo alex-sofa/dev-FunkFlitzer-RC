@@ -9,9 +9,7 @@
     "test": "node test.js && node test-mjpeg.js && node test-track.js && node test-udp.js && node test-viewers.js && node test-sfu.js"
   },
   "dependencies": {
-    "ws": "^8.18.0"
-  },
-  "optionalDependencies": {
+    "ws": "^8.18.0",
     "werift": "0.29.1"
   }
 }

@@ -52,8 +52,8 @@ car --(one WebRTC connection)--> relay --(one WebRTC connection per browser)--> 
   `iceServers` in `joined` and an `offer` from the relay). A car without `sfu` (a phone) is unchanged: peer to peer, no spectators, and a spectator's signaling never reaches it.
 * An older relay (or one without werift) ignores the flag: the car then works peer to peer as before.
 
-Needs the npm package `werift` (pure TypeScript, MIT; listed as an optional dependency: `npm install` installs it, the relay runs without it, then without this feature; it works on Node 20 although it
-declares Node 22). Environment: `SFU=off` switches it off, `SFU_PORT_RANGE=40000-40100` limits the UDP ports of the media connections (open them in a firewall), `SFU_HOST_ADDRESSES=1.2.3.4`
+Needs the npm package `werift` (pure TypeScript, MIT; a regular dependency, so `npm install` installs it: npm only warns that it declares Node 22, it works on Node 20; as an *optional* dependency npm would
+skip it silently. The relay still runs without it, then without this feature). Environment: `SFU=off` switches it off, `SFU_PORT_RANGE=40000-40100` limits the UDP ports of the media connections (open them in a firewall), `SFU_HOST_ADDRESSES=1.2.3.4`
 advertises extra addresses (a public IP). Resources: about 90 MB of memory and no measurable CPU for one car with two viewers (packets are only copied and re-encrypted). Not done: thinning the stream
 per viewer (a weak viewer sees loss instead; temporal layers from the car would allow it), a key frame cache for faster joins, players outside the LAN (needs the UDP ports reachable). `node test-sfu.js` tests it.
 
