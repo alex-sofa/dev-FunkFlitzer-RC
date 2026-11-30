@@ -1,0 +1,5 @@
+# these files run on the Pi (Linux): always LF, whatever the checkout does on Windows
+*.sh text eol=lf
+*.service text eol=lf
+*.py text eol=lf
+*.toml text eol=lf
