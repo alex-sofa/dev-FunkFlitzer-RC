@@ -108,6 +108,7 @@
           sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex }));
       };
       pc.onconnectionstatechange = () => hooks.onStatus('peer: ' + pc.connectionState);
+      pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'failed') hooks.onStatus('peer: ICE failed (this browser cannot reach the relay media port)'); };
       pc.ondatachannel = (e) => { if (hooks.onDataChannel) hooks.onDataChannel(e.channel); };
       pc.ontrack = (e) => hooks.onTrack(e, link);
       await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });

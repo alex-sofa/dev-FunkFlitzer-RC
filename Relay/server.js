@@ -127,7 +127,18 @@ function serveFile(req, res, file) {
       });
       return fs.createReadStream(file, { start, end }).pipe(res);
     }
-    res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size });
+    // pages and scripts change with every deploy: the browser must ask each time (answered with a tiny 304 when unchanged), else it keeps
+    // running an old copy (seen in Firefox); audio / models / images are big and stay cacheable
+    const code = /^\.(html|js|css|json)$/.test(path.extname(file));
+    const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes' };
+    if (code) {
+      const mtime = new Date(Math.floor(st.mtimeMs / 1000) * 1000);
+      head['Last-Modified'] = mtime.toUTCString();
+      head['Cache-Control'] = 'no-cache';
+      const since = Date.parse(req.headers['if-modified-since'] || '');
+      if (since >= mtime.getTime()) { res.writeHead(304, head); return res.end(); }
+    }
+    res.writeHead(200, { ...head, 'Content-Length': st.size });
     fs.createReadStream(file).pipe(res);
   });
 }

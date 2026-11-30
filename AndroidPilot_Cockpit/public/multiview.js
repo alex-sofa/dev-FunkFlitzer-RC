@@ -108,7 +108,12 @@
       if (focusKey === key) focusKey = ownKey;
     }
 
-    function addCar(room, player) {
+    /** Can this browser play H.264 in WebRTC? Chrome and Safari always can; Firefox only with its OpenH264 plugin (the Pi's stream is H.264 and nothing else). */
+    function canPlayH264() {
+      try { return RTCRtpReceiver.getCapabilities('video').codecs.some((c) => /h264/i.test(c.mimeType)); } catch { return true; }
+    }
+
+    function addCar(room, player, webrtc) {
       const t = addTile('car:' + room, room + (player ? ' · ' + player : ''), false);
       // Two kinds of car: a Wi-Fi camera sends JPEG frames (canvas); a WebRTC car whose stream the relay copies (sfu) gives a video track (video element).
       const canvas = document.createElement('canvas');
@@ -117,8 +122,11 @@
       t.inner.insertBefore(video, t.inner.firstChild);
       t.inner.insertBefore(canvas, t.inner.firstChild);
       const mj = root.Mjpeg.createView(canvas);
+      const wait = t.inner.querySelector('.mv-wait');
+      const say = (text) => { if (!t.el.classList.contains('live')) wait.textContent = text; };
+      if (webrtc && !canPlayH264()) say('This browser cannot play the H.264 video of this car (Firefox: the OpenH264 plugin is missing or disabled; use Chrome / Edge)');
       const link = root.CockpitLink.createLink(room, {
-        onStatus() {},
+        onStatus(text) { if (webrtc && canPlayH264()) say('waiting for the picture … (' + text + ')'); },
         onTeardown() { mj.clear(); video.srcObject = null; video.hidden = true; canvas.hidden = false; t.el.classList.remove('live'); },
         onFrame(buf) { canvas.hidden = false; video.hidden = true; mj.push(buf); t.el.classList.add('live'); },
         onTrack(e) {
@@ -180,7 +188,7 @@
       if (cars) {
         const live = new Map(cars.filter((c) => c.sender && (c.kind === 'mjpeg' || c.sfu) && ('car:' + c.room) !== ownKey).map((c) => [c.room, c]));
         for (const [room, c] of live) {
-          if (!tiles.has('car:' + room)) { addCar(room, c.player); changed = true; } else if (tiles.get('car:' + room).label) tiles.get('car:' + room).label(c.player);
+          if (!tiles.has('car:' + room)) { addCar(room, c.player, !!c.sfu); changed = true; } else if (tiles.get('car:' + room).label) tiles.get('car:' + room).label(c.player);
         }
         for (const k of [...tiles.keys()]) if (k.startsWith('car:') && k !== ownKey && !live.has(k.slice(4))) { removeTile(k); changed = true; }
       }
