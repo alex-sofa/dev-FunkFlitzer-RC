@@ -2,6 +2,8 @@
 
 [relay]
 host = "192.168.178.170"   # the relay (Relay/server.js); the Cockpit is http://<host>:<port>/
+# sfu = true               # default: ONE stream to the relay, which copies it to the driver and to every spectator (VIEW page, split screens). The car's Wi-Fi traffic
+                           # does not grow with the viewers, and the car sends nothing while nobody watches. false = peer to peer to the driver only.
 port = 8080
 room = "pi1"               # the car's room: the Cockpit opens cockpit.html?room=pi1
 # lobby = "Default"

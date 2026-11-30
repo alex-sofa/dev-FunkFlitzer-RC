@@ -66,7 +66,7 @@ def run_webrtc(cfg):
             if sig is not None:
                 sig.send(obj)
 
-        sender = webrtc.WebRtcSender(cams, ctl, send_signal, log, adapter, cfg["adapt"]["debug_cap_file"])
+        sender = webrtc.WebRtcSender(cams, ctl, send_signal, log, adapter, cfg["adapt"]["debug_cap_file"], sfu=cfg["relay"]["sfu"])
         sender.attach(loop)
         sig = signaling.Signaling(cfg, sender, loop, log)
         for c in cams:
@@ -96,8 +96,9 @@ def run_webrtc(cfg):
                     prev[c] = (c.frames, c.keyframes)
                     t = sender.tracks[c]
                     parts.append("%s=%s,%dfps,key%d,drop%d" % (c.role, c.state, c.frames - f0, c.keyframes - k0, t.dropped))
-                text = "PiStreamer armed=%d fs=%d steer=%d thr=%d lt=%d cams=%s %s peer=%s ctl=%d temp=%.0fC pwr=%#x" % (
+                text = "PiStreamer armed=%d fs=%d steer=%d thr=%d lt=%d cams=%s %s peer=%s watch=%s ctl=%d temp=%.0fC pwr=%#x" % (
                     ctl.armed, ctl.failsafe, ctl.steer, ctl.throttle, ctl.lights, ";".join(parts), sender.adapt_text(), sender.state,
+                    "-" if sender.watchers is None else sender.watchers,
                     sender.control_frames, read_temp(), read_throttled())
                 sender.send_status(text)
                 tick += 1

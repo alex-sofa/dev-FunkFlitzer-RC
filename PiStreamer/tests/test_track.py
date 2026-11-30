@@ -66,5 +66,71 @@ class TrackTests(unittest.TestCase):
         self.assertEqual(tr.dropped, 1)
 
 
+@unittest.skipUnless(HAVE, "aiortc / PyAV not installed")
+class WatchersTests(unittest.TestCase):
+    """The relay's forwarder tells the car how many browsers watch: nobody = not sending (the car's Wi-Fi stays quiet)."""
+
+    def make(self, sfu=True):
+        from pistreamer import webrtc
+
+        class Cam:
+            role = "main"
+            fps = 30
+            frames = keyframes = 0
+            requests = 0
+
+            def request_keyframe(self):
+                self.requests += 1
+
+        class Ctl:
+            stopped = 0
+
+            def link_lost(self):
+                self.stopped += 1
+        cam, ctl = Cam(), Ctl()
+        return webrtc.WebRtcSender([cam], ctl, lambda o: None, log=lambda t: None, sfu=sfu), cam, ctl
+
+    def test_pause_and_resume(self):
+        s, cam, ctl = self.make()
+        self.assertFalse(s.paused(), "watchers unknown (no forwarder): never paused")
+        s.set_watchers(0)
+        self.assertTrue(s.paused())
+        self.assertEqual(ctl.stopped, 1, "nobody watches: the car stops")
+        s.set_watchers(2)
+        self.assertFalse(s.paused())
+        self.assertEqual(cam.requests, 1, "the first watcher makes the camera send a key frame")
+        s.set_watchers(3)
+        self.assertEqual(cam.requests, 1, "more watchers do not")
+
+    def test_nothing_is_queued_while_paused(self):
+        from pistreamer.cameras import AccessUnit
+
+        async def go():
+            s, cam, ctl = self.make()
+            s.attach(asyncio.get_running_loop())
+            s.pc = object()   # a connection exists
+            s.set_watchers(0)
+            s._push(cam, AccessUnit(b"\x00\x00\x00\x01\x65abc", True, time.monotonic()))
+            paused_size = s.tracks[cam].q.qsize()
+            s.set_watchers(1)
+            s._push(cam, AccessUnit(b"\x00\x00\x00\x01\x65abc", True, time.monotonic()))
+            return paused_size, s.tracks[cam].q.qsize()
+        paused_size, live_size = asyncio.run(go())
+        self.assertEqual(paused_size, 0)
+        self.assertEqual(live_size, 1)
+
+    def test_the_count_survives_peer_joined_but_not_a_lost_relay(self):
+        async def go():
+            s, cam, ctl = self.make()
+            s.set_watchers(0)
+            await s.peer_left(reset_watchers=False)
+            kept = s.watchers
+            await s.peer_left()
+            return kept, s.watchers
+        kept, after = asyncio.run(go())
+        self.assertEqual(kept, 0)
+        self.assertIsNone(after)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,8 @@ DEFAULTS = {
         "lobby": "Default",
         "password": "",           # lobby password, empty = open lobby
         "room": "pi1",            # the car's room name (letters, digits, - and _)
+        "sfu": True,              # webrtc: send ONE stream to the relay, which copies it to the driver and to every spectator (VIEW page, split screens);
+                                  # False = the stream goes straight to the one driver (peer to peer, no spectators). The car's uplink is one stream either way.
         "video": "webrtc",        # "webrtc" (H.264 from the cameras, control channel; like the Android app), or the MJPEG fallback for a wired link:
                                   # "udp" (JPEGs as UDP datagrams, falls back to ws when the relay offers no key) or "ws" (JPEGs over the WebSocket)
         "udp_pace_us": 0,         # pause after every datagram, 0 = none (wired LAN needs none; try 100 on a weak Wi-Fi)

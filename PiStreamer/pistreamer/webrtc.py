@@ -100,7 +100,7 @@ class PassthroughTrack(MediaStreamTrack):
 
 
 class WebRtcSender:
-    def __init__(self, cameras, controller, send_signal, log=print, adapter=None, debug_cap_file=""):
+    def __init__(self, cameras, controller, send_signal, log=print, adapter=None, debug_cap_file="", sfu=False):
         self.cams = cameras
         self.ctl = controller
         self.send_signal = send_signal   # callable(dict): the relay's WebSocket
@@ -114,6 +114,8 @@ class WebRtcSender:
         self.senders = {}
         self.state = "-"
         self.control_frames = 0
+        self.sfu = sfu           # the relay copies our one stream to the driver and the spectators
+        self.watchers = None     # how many browsers watch (told by the relay); None = unknown (no forwarder), 0 = nobody: we stop sending
         # adaptation
         self.adapter = adapter
         self.remb = 0
@@ -133,8 +135,25 @@ class WebRtcSender:
     def on_au(self, cam, au):
         self.loop.call_soon_threadsafe(self._push, cam, au)
 
+    def set_watchers(self, count):
+        """Called in the loop thread when the relay reports how many browsers watch. Nobody watching: the cameras keep running but nothing is sent (the car's
+        Wi-Fi stays quiet); the first watcher makes every camera send a key frame."""
+        was = self.watchers
+        self.watchers = count
+        if count == 0:
+            self.log("nobody watches: not sending")
+            self.ctl.link_lost()   # the driver is gone too: the car stops
+        elif not was:
+            self.log("%d watching: sending" % count)
+            for cam in self.cams:
+                self.tracks[cam].reset()
+                cam.request_keyframe()
+
+    def paused(self):
+        return self.sfu and self.watchers == 0
+
     def _push(self, cam, au):
-        if self.pc is None:
+        if self.pc is None or self.paused():
             return
         track = self.tracks[cam]
         if self._cap > 0:   # simulated bottleneck: what does not fit the bucket is "lost" (the browser would ask for a key frame)
@@ -185,7 +204,7 @@ class WebRtcSender:
         sender._send_keyframe = pli
 
     async def peer_joined(self):
-        await self.peer_left()
+        await self.peer_left(reset_watchers=False)   # the relay's "watchers" message comes just before its "peer-joined": keep it
         pc = RTCPeerConnection(self._config())
         self.pc = pc
 
@@ -254,9 +273,11 @@ class WebRtcSender:
         except Exception as e:   # noqa: BLE001 - a bad candidate must not end the session
             self.log("candidate ignored: %s" % e)
 
-    async def peer_left(self):
+    async def peer_left(self, reset_watchers=True):
         pc, self.pc, self.channel = self.pc, None, None
         self.senders = {}
+        if reset_watchers:
+            self.watchers = None
         self.remb = 0
         for t in self.tracks.values():
             t.reset()
@@ -302,14 +323,16 @@ class WebRtcSender:
         drops = sum(t.dropped for t in self.tracks.values())
         sig = adapt.Signals(
             remb=int(self.remb) if now - self.remb_at < 5.0 else 0, loss=loss, rtt_ms=rtt,
-            drops=drops - prev["drops"], plis=self.plis - prev["plis"],
+            # With the relay's forwarder a key frame request is not a congestion signal: the relay asks whenever a browser connects, and merges the browsers'
+            # picture loss reports. The uplink's own trouble shows as loss / round trip time in the relay's receiver reports and as our queue drops.
+            drops=drops - prev["drops"], plis=0 if self.sfu else self.plis - prev["plis"],
             sent_bps=((total_bytes - prev["bytes"]) * 8 / dt) if dt > 0 else 0.0)
         pf = prev.get("frames", 0)
         self.stat = {"fps": ((frames_sent - pf) / dt) if dt > 0 else 0.0, "kbps": sig.sent_bps / 1000, "nacks": nacks, "plis": self.plis, "drops": drops,
                      "queue": sum(t.q.qsize() for t in self.tracks.values()), "loss": loss * 100, "rtt": rtt, "remb": sig.remb / 1000, "jitter": jitter}
         self._prev = {"plis": self.plis, "drops": drops, "bytes": total_bytes, "t": now, "frames": frames_sent}
         self.sig = sig
-        changed = self.adapter.update(sig, now)
+        changed = {} if self.paused() else self.adapter.update(sig, now)   # nobody watches: keep measuring (the numbers stay true), do not adapt
         for role, lv in changed.items():
             cam = next((c for c in self.cams if c.role == role), None)
             if cam is None:

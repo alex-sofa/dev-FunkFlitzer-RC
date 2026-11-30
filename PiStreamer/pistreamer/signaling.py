@@ -46,7 +46,10 @@ class Signaling:
         ws = wsclient.WebSocketClient(r["host"], r["port"], path, tls=r["tls"])
         ws.connect()
         self.ws = ws
-        ws.send_text(json.dumps({"type": "join", "role": "sender"}))
+        join = {"type": "join", "role": "sender"}
+        if r.get("sfu"):
+            join["sfu"] = True   # the relay copies our one stream to everybody who watches (an older relay ignores this and keeps the peer to peer path)
+        ws.send_text(json.dumps(join))
         self.log("relay connected, joining room %s" % r["room"])
         last_ping = time.monotonic()
         while not stop.is_set():
@@ -76,6 +79,8 @@ class Signaling:
         elif t == "peer-left":
             self.log("viewer left")
             self._run(self.sender.peer_left())
+        elif t == "watchers":   # relay with the media forwarder: how many browsers watch (0 = we can stop sending)
+            self.loop.call_soon_threadsafe(self.sender.set_watchers, int(msg.get("count", 0)))
         elif t == "answer":
             self._run(self.sender.answer(msg.get("sdp", "")))
         elif t == "candidate":
