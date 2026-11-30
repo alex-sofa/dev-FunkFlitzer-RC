@@ -18,4 +18,8 @@
     <usb-device vendor-id="1659" product-id="8963" />
     <!-- Espressif native USB (CDC, USB-Serial/JTAG): 303a:1001 -->
     <usb-device vendor-id="12346" product-id="4097" />
+    <!-- USB webcams (UVC): class 14 = video, class 239 / subclass 2 = "miscellaneous" interface association that most webcams use.
+         Plugging one in offers the app too, and "use by default" in the permission dialog keeps the permission. -->
+    <usb-device class="14" />
+    <usb-device class="239" subclass="2" />
 </resources>

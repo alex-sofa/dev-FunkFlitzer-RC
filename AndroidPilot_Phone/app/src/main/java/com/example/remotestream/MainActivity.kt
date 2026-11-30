@@ -53,6 +53,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var controlSwitch: SwitchCompat
     private lateinit var telemetrySwitch: SwitchCompat
     private lateinit var rearSwitch: SwitchCompat
+    private lateinit var usbCamSwitch: SwitchCompat
+    private lateinit var usbH264Switch: SwitchCompat
     private lateinit var trackSwitch: SwitchCompat
     private lateinit var debugSwitch: SwitchCompat
     private lateinit var streamPage: LinearLayout
@@ -214,6 +216,25 @@ class MainActivity : AppCompatActivity() {
         // (data channel / second video track), so the baseline negotiation is unchanged while they are off.
         telemetrySwitch = optionSwitch("Sensors (accel + GPS)", PREF_TELEMETRY)
         rearSwitch = optionSwitch("Rear-view camera", PREF_REAR)
+        // A USB webcam on the OTG port (through a hub next to the controller board) as the second stream. It uses the same second
+        // video track as the rear-view camera, so only one of the two can be on.
+        usbCamSwitch = optionSwitch("USB webcam (2nd stream)", PREF_USBCAM)
+        if (rearSwitch.isChecked && usbCamSwitch.isChecked) rearSwitch.isChecked = false
+        rearSwitch.setOnCheckedChangeListener { _, on ->
+            prefs.edit().putBoolean(PREF_REAR, on).apply()
+            if (on) usbCamSwitch.isChecked = false
+        }
+        usbCamSwitch.setOnCheckedChangeListener { _, on ->
+            prefs.edit().putBoolean(PREF_USBCAM, on).apply()
+            if (on) rearSwitch.isChecked = false
+        }
+        // H.264 on the hardware encoder (default) or VP8 in software. If the phone cannot start a second hardware encoder the app
+        // switches this off by itself (see WebRtcStreamer.Listener.onUsbH264Failed).
+        usbH264Switch = SwitchCompat(this).apply {
+            text = "USB webcam: H.264 (off = VP8)"
+            isChecked = prefs.getBoolean(PREF_USB_H264, true)
+            setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(PREF_USB_H264, on).apply() }
+        }
         // Track camera: instead of a car camera this phone films the track; ONE stream goes to the relay, which shows it to every viewer of the lobby.
         // The room name in the URL is the camera's name; no password is needed.
         trackSwitch = optionSwitch("Track camera (one stream, many viewers)", PREF_TRACK)
@@ -225,6 +246,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(pair(previewSwitch, telemetrySwitch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(pair(controlSwitch, rearSwitch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(pair(usbCamSwitch, usbH264Switch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(trackSwitch, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         status = TextView(this).apply { text = "Idle" }
@@ -569,15 +591,26 @@ class MainActivity : AppCompatActivity() {
         val s = WebRtcStreamer(this, sig, object : WebRtcStreamer.Listener {
             override fun onState(text: String) { runOnUiThread { setStatus(text) } }
             override fun onStats(text: String) { streamStats = text } // rendered by deviceTick
+            override fun onUsbH264Failed() {
+                runOnUiThread {
+                    if (!running) return@runOnUiThread
+                    usbH264Switch.isChecked = false   // remembered: the next starts use VP8 too
+                    setStatus("USB webcam: no hardware H.264 encoder left, restarting with VP8")
+                    stopStreaming()
+                    ui.postDelayed({ if (!running) requestAndStart() }, 1000)
+                }
+            }
         })
         streamer = s
+        s.usbH264 = usbH264Switch.isChecked
         s.setPreviewEnabled(previewSwitch.isChecked)
         s.cameraMode = CameraMode.values()[cameraSpinner.selectedItemPosition]
         cameraSpinner.isEnabled = false // changing the pipeline needs a restart of the stream
         s.controlEnabled = controlSwitch.isChecked
         s.telemetryEnabled = telemetrySwitch.isChecked
         s.rearCameraEnabled = rearSwitch.isChecked
-        controlSwitch.isEnabled = false; telemetrySwitch.isEnabled = false; rearSwitch.isEnabled = false
+        s.usbWebcamEnabled = usbCamSwitch.isChecked
+        controlSwitch.isEnabled = false; telemetrySwitch.isEnabled = false; rearSwitch.isEnabled = false; usbCamSwitch.isEnabled = false
         if (s.telemetryEnabled) {
             // The GPS fix also goes to the relay (signaling connection), so every player's minimap shows all cars.
             telemetry = TelemetrySource(this, { s.sendTelemetry(it) }, { fix ->
@@ -618,7 +651,7 @@ class MainActivity : AppCompatActivity() {
         })
         track = t
         cameraSpinner.isEnabled = false
-        controlSwitch.isEnabled = false; telemetrySwitch.isEnabled = false; rearSwitch.isEnabled = false; trackSwitch.isEnabled = false
+        controlSwitch.isEnabled = false; telemetrySwitch.isEnabled = false; rearSwitch.isEnabled = false; usbCamSwitch.isEnabled = false; usbH264Switch.isEnabled = false; trackSwitch.isEnabled = false
         room = "track $name"
         running = true
         toggle.text = "Stop"
@@ -658,7 +691,7 @@ class MainActivity : AppCompatActivity() {
         stopMonitoring()
         usbTestButton.isEnabled = true
         cameraSpinner.isEnabled = true
-        controlSwitch.isEnabled = true; telemetrySwitch.isEnabled = true; rearSwitch.isEnabled = true; trackSwitch.isEnabled = true
+        controlSwitch.isEnabled = true; telemetrySwitch.isEnabled = true; rearSwitch.isEnabled = true; usbCamSwitch.isEnabled = true; usbH264Switch.isEnabled = true; trackSwitch.isEnabled = true
         streamStats = ""; room = ""
         renderDebug()
         releaseWifiLock()
@@ -701,6 +734,8 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_CONTROL = "control_enabled"
         private const val PREF_TELEMETRY = "telemetry_enabled"
         private const val PREF_REAR = "rear_camera_enabled"
+        private const val PREF_USBCAM = "usb_webcam_enabled"
+        private const val PREF_USB_H264 = "usb_webcam_h264"
         private const val PREF_TRACK = "track_camera"
         private const val PREF_DEBUG = "debug_mode"
         private val THERMAL_NAMES = listOf("NONE", "LIGHT", "MODERATE", "SEVERE", "CRITICAL", "EMERGENCY", "SHUTDOWN")

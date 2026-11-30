@@ -45,6 +45,8 @@ class WebRtcStreamer(
     interface Listener {
         fun onState(text: String)
         fun onStats(text: String)
+        /** The hardware H.264 encoder did not start for the USB webcam track (no frame encoded although the camera delivers): restart with VP8. */
+        fun onUsbH264Failed() {}
     }
 
     private val eglBase: EglBase = EglBase.create()
@@ -77,6 +79,25 @@ class WebRtcStreamer(
      * small video track (240p, at most 5 fps, VP8 so it never competes for the hardware H.264 encoder). Off by default.
      */
     var rearCameraEnabled = false
+
+    /**
+     * Second stream from a USB webcam (UVC) on the phone's USB-OTG port, instead of the front camera. It takes the place of the
+     * rear-view track (same track id and msid, VP8): the relay and the cockpit show it as the second picture. Bigger and faster
+     * than the mirror (see USB_*), but still capped so it never takes room from the main picture. Off by default. Set before [start].
+     */
+    var usbWebcamEnabled = false
+
+    /**
+     * Codec of the USB webcam track: true = H.264 on the hardware encoder (no CPU load, cleaner picture), false = VP8 in software.
+     * A phone has only a few hardware encoder sessions and the main picture holds one: if the second does not start,
+     * [Listener.onUsbH264Failed] is called and the app restarts with this set to false.
+     */
+    var usbH264 = true
+    private var usbEncStall = 0
+    private var usbFailReported = false
+    private val secondEnabled get() = rearCameraEnabled || usbWebcamEnabled
+    private val secondFps get() = if (usbWebcamEnabled) USB_FPS else REAR_FPS
+    private val secondMaxBitrate get() = if (usbWebcamEnabled) USB_MAX_BITRATE_BPS else REAR_MAX_BITRATE_BPS
     private var rearCapturer: VideoCapturer? = null
     private var rearHelper: SurfaceTextureHelper? = null
     private var rearSource: VideoSource? = null
@@ -202,22 +223,31 @@ class WebRtcStreamer(
             it.setEnabled(true)
             if (previewEnabled) previewView?.let { v -> it.addSink(v) }
         }
-        if (rearCameraEnabled) startRearCamera(f, enumerator)
+        if (secondEnabled) startRearCamera(f, enumerator)
     }
 
-    /** Second camera (the phone's front camera) as a small low-rate track. A failure only affects this track. */
+    /**
+     * Second camera as a small low-rate track: the phone's front camera, or the USB webcam. Both are VideoCapturers, the rest of
+     * the path is the same. A failure only affects this track.
+     */
     private fun startRearCamera(f: PeerConnectionFactory, enumerator: Camera2Enumerator) {
-        val name = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
+        val usb = usbWebcamEnabled
+        val name = if (usb) "usb" else enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
         if (name == null) { rearState = "no front camera"; return }
+        val w = if (usb) USB_WIDTH else REAR_WIDTH
+        val h = if (usb) USB_HEIGHT else REAR_HEIGHT
         try {
             rearState = "starting"
-            val cap = enumerator.createCapturer(name, rearEvents)
+            val cap = if (usb) UvcVideoCapturer { text ->
+                rearState = text
+                if (text.startsWith("error")) listener.onState("USB webcam: $text")
+            } else enumerator.createCapturer(name, rearEvents)
             val helper = SurfaceTextureHelper.create("RearCaptureThread", eglBase.eglBaseContext)
             val source = f.createVideoSource(false)
-            // Whatever rate the camera picks, at most REAR_FPS frames per second reach the encoder.
-            source.adaptOutputFormat(REAR_WIDTH, REAR_HEIGHT, REAR_FPS)
+            // Whatever rate the camera picks, at most secondFps frames per second reach the encoder.
+            source.adaptOutputFormat(w, h, secondFps)
             cap.initialize(helper, context, source.capturerObserver)
-            cap.startCapture(REAR_WIDTH, REAR_HEIGHT, REAR_FPS)
+            cap.startCapture(w, h, secondFps)
             rearCapturer = cap; rearHelper = helper; rearSource = source
             rearTrack = f.createVideoTrack(REAR_TRACK_ID, source).also { it.setEnabled(true) }
         } catch (e: Exception) {
@@ -315,7 +345,7 @@ class WebRtcStreamer(
         // camera the SDP stays exactly as in the baseline.
         // A rear track whose camera could not be opened would only show black in the browser: leave it out.
         val rearUsable = !(rearState.startsWith("error") || rearState.startsWith("failed") ||
-            rearState.startsWith("disconnected") || rearState.startsWith("no front"))
+            rearState.startsWith("disconnected") || rearState.startsWith("no front") || rearState.startsWith("no usb"))
         val rearTrackNow = if (rearUsable) rearTrack else null
         val transceiver = pc.addTransceiver(
             videoTrack,
@@ -329,7 +359,7 @@ class WebRtcStreamer(
                 rearTrackNow,
                 RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY, listOf("rear"))
             )
-            preferCodec(f, rearTransceiver, "VP8")
+            preferCodec(f, rearTransceiver, if (usbWebcamEnabled && usbH264) "H264" else "VP8")
         }
         if (controlEnabled) createControlChannel(pc)
         if (telemetryEnabled) createTelemetryChannel(pc)
@@ -432,7 +462,7 @@ class WebRtcStreamer(
         // The rear-view track is tiny: cap its rate and bitrate so it never takes room from the main picture.
         senders.firstOrNull { it.track()?.id() == REAR_TRACK_ID }?.let { rear ->
             val rp = rear.parameters
-            rp.encodings.forEach { enc -> enc.maxBitrateBps = REAR_MAX_BITRATE_BPS; enc.maxFramerate = REAR_FPS; enc.active = watchers != 0 }
+            rp.encodings.forEach { enc -> enc.maxBitrateBps = secondMaxBitrate; enc.maxFramerate = secondFps; enc.active = watchers != 0 }
             rear.setParameters(rp)
         }
         val sender = senders.firstOrNull { it.track()?.kind() == "video" && it.track()?.id() != REAR_TRACK_ID } ?: return
@@ -561,6 +591,15 @@ class WebRtcStreamer(
         val jitterMs = (num(remoteIn, "jitter") ?: 0.0) * 1000.0
         val lostPct = (num(remoteIn, "fractionLost") ?: 0.0) * 100.0
 
+        // Hardware H.264 for the USB webcam that never starts: the camera delivers frames, nothing gets encoded.
+        if (usbWebcamEnabled && usbH264 && !usbFailReported && rearState == "running" && watchers != 0 && rearOut != null) {
+            val delivered = num(rearSrc, "frames") ?: 0.0
+            val encodedFrames = num(rearOut, "framesEncoded") ?: 0.0
+            if (delivered > 10 && encodedFrames == 0.0) {
+                if (++usbEncStall >= USB_STALL_TICKS) { usbFailReported = true; listener.onUsbH264Failed() }
+            } else usbEncStall = 0
+        }
+
         val sb = StringBuilder()
         sb.append("peer $peerState   ice $iceState\n")
         if (watchers >= 0) sb.append(if (watchers == 0) "view  relay forwarder, nobody watching: not sending\n" else "view  relay forwarder, $watchers watching (one stream from this phone)\n")
@@ -569,12 +608,12 @@ class WebRtcStreamer(
         else sb.append("cam   baseline (libwebrtc Camera2)\n")
         if (controlEnabled) sb.append("ctl   data channel ${controlChannel?.state() ?: "-"}\n")
         if (telemetryEnabled) sb.append("tele  data channel ${telemetryChannel?.state() ?: "-"}\n")
-        if (rearCameraEnabled) {
+        if (secondEnabled) {
             val rb = num(rearOut, "bytesSent") ?: 0.0
             val rKbps = if (dt > 0 && prevRearBytes > 0) (rb - prevRearBytes) * 8.0 / 1000.0 / dt else 0.0
             prevRearBytes = rb
-            sb.append("rear  %s  %.0fx%.0f  %.1f fps sent  %.0f kbps  %s\n".format(
-                rearState, num(rearOut, "frameWidth") ?: 0.0, num(rearOut, "frameHeight") ?: 0.0,
+            sb.append("%s  %s  %.0fx%.0f  %.1f fps sent  %.0f kbps  %s\n".format(
+                if (usbWebcamEnabled) "usbcam" else "rear  ", rearState, num(rearOut, "frameWidth") ?: 0.0, num(rearOut, "frameHeight") ?: 0.0,
                 num(rearOut, "framesPerSecond") ?: 0.0, rKbps,
                 str(rearOut, "encoderImplementation") ?: ""))
         }
@@ -625,6 +664,7 @@ class WebRtcStreamer(
         lastBytes = 0; lastStatsTs = 0
         prevFramesEncoded = 0.0; prevFramesCaptured = 0.0
         prevPacketsSent = 0.0; prevRetransmitted = 0.0; prevRearBytes = 0.0
+        usbEncStall = 0
         peerState = "-"; iceState = "-"
     }
 
@@ -659,5 +699,12 @@ class WebRtcStreamer(
         const val REAR_HEIGHT = 240
         const val REAR_FPS = 5
         const val REAR_MAX_BITRATE_BPS = 300_000
+        // USB webcam as the second stream: 4:3 like the cockpit's mirror, much sharper and smoother than the front camera's
+        // mirror picture, VP8 in software, so the rate stays moderate.
+        const val USB_WIDTH = 640
+        const val USB_HEIGHT = 480
+        const val USB_FPS = 15
+        const val USB_MAX_BITRATE_BPS = 800_000   // H.264 on the hardware encoder or VP8, see usbH264
+        const val USB_STALL_TICKS = 8             // seconds with camera frames but no encoded frame before the VP8 fallback
     }
 }

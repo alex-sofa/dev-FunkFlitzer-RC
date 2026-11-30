@@ -1,8 +1,9 @@
-// RemoteStream RC controller (ESP8266 baseline, ESP32-S3 supported: see board.h).
+// RemoteStream RC controller (ESP8266 baseline, ESP32-S3 supported: see board.h; car types: see car.h).
 //
 // The phone app writes 6-byte control frames over USB serial (see Shared/protocol/PROTOCOL.md and Shared/esp/src/protocol.h).
-// This firmware drives one steering servo and one ESC/throttle with standard RC PWM
-// (1000..2000 us, 1500 us = neutral) and enforces the safety rules:
+// What happens to the commands depends on the car type (car.h): an R30-class car gets one steering servo and one ESC/throttle with standard
+// RC PWM (1000..2000 us, 1500 us = neutral); an H-bridge car gets PWM on the inputs of its two motor drivers, two LEDs and analog readings.
+// Everything below is the same for both, and enforces the safety rules:
 //   * outputs are neutral at boot and until the car is explicitly armed,
 //   * arming needs a frame with ARM=0 first, then ARM=1 with the throttle at neutral,
 //   * no valid frame for FAILSAFE_MS => neutral + disarmed (a deliberate re-arm is needed),
@@ -11,36 +12,22 @@
 // Debug (see log.h and carpage.h): a status / log page over Wi-Fi at http://rc-car.local/car, and a debug mode that adds verbosity
 // and allows a drive test from that page (refused while the phone link is active).
 //
-// Wiring: pins per chip in board.h (ESP8266 / D1 mini: D5 = steering, D2 = ESC, D1 = lights; ESP32-S3: GPIO 4 / 5 / 6).
-//   GND -> common ground with servo and ESC (REQUIRED)
-//   Power: the board from the phone (USB), the servo / ESC / lights from the car's rail; only GND and the signals connect the two sides.
+// Wiring: pins per chip and car type in board.h (R30) and car_hbridge.h (H-bridge), see README.md and hardware/PINOUT.md.
+//   GND -> common ground with the car's electronics (REQUIRED)
+//   Power: the board from the phone (USB), the motors / servo / ESC / lights from the car's rail; only GND and the signals connect the two sides.
 
 #include <Arduino.h>
 
 #include "board.h"
+#include "car.h"
 #include "carpage.h"
 #include "log.h"
 #include "network.h"
 #include "protocol.h"
 
 // ---- configuration ----------------------------------------------------------------------------
-// Lights (CH3 of the car): the stock R30 receiver puts a plain logic LEVEL on CH3 (measured with a logic analyser: on / off toggle,
-// no pulse train), so the lights output is a normal GPIO level. The polarity (high = on) is the usual guess and is NOT verified:
-// build with -DLIGHTS_ACTIVE_LOW=1 if the light input is active low. -DLIGHTS_PULSE=1 brings back the servo-style 1000 / 2000 us pulse.
-// The LED bar needs its own driver (FET or controllable LED module) and its own power from the car's rail: the GPIO only switches.
-#ifndef LIGHTS_ACTIVE_LOW
-#define LIGHTS_ACTIVE_LOW 0
-#endif
-constexpr int LIGHTS_OFF_US = 1000;  // only with -DLIGHTS_PULSE=1
-constexpr int LIGHTS_ON_US = 2000;
-
-constexpr int US_CENTER = 1500;
-// Output range at +-100 %: 500 us = 1000..2000 us, the usable range of the servo and the ESC (measured by the user with the web sliders).
-constexpr int STEER_RANGE_US = 500;
-constexpr int THROTTLE_RANGE_US = 500;
-constexpr int STEER_TRIM_US = 0;      // mechanical centre correction
-constexpr bool STEER_INVERT = false;
-constexpr bool THROTTLE_INVERT = false;
+// The output side (pulse widths, duty cycles, lights polarity) belongs to the car type: car_r30.h / car_hbridge.h.
+constexpr int US_CENTER = 1500;  // web drive test: the page sends pulse widths, 1500 us = 0 %, 500 us = 100 % (for every car type)
 
 constexpr uint32_t FAILSAFE_MS = 250;
 // The web drive test arrives over Wi-Fi (HTTP, one request per command, about 10 per second, gaps of a few hundred ms are normal at
@@ -52,11 +39,6 @@ constexpr uint32_t USB_IDLE_MS = 5000;   // no USB frame for this long (and not 
 constexpr int8_t ARM_MAX_THROTTLE = 5;  // throttle must be within +-5 % to arm
 // -----------------------------------------------------------------------------------------------
 
-Pulse steerServo;
-Pulse throttleServo;
-#if defined(LIGHTS_PULSE)
-Pulse lightsServo;
-#endif
 proto::Parser parser;
 
 bool armed = false;
@@ -79,21 +61,15 @@ bool usbSeen = false, webSeen = false;
 uint32_t loopMaxUs = 0, lastSummaryMs = 0;
 bool refusalLogged = false;
 
-static int toMicros(int8_t percent, int rangeUs, bool invert, int trimUs) {
-  int p = invert ? -percent : percent;
-  return US_CENTER + trimUs + (p * rangeUs) / 100;
-}
-
 bool outputsDirty = false;
-uint32_t flushMaxUs = 0;  // slowest servo update in the last second (debug)
+uint32_t flushMaxUs = 0;  // slowest output update in the last second (debug)
 
-/** Applies the wanted steering / throttle to the servo outputs. Unchanged values cost nothing (see Pulse in board.h). */
+/** Applies the wanted steering / throttle to the car's outputs (car.h). Unchanged values cost nothing for the R30 (see Pulse in board.h). */
 static void flushOutputs() {
   if (!outputsDirty) return;
   outputsDirty = false;
   const uint32_t t0 = micros();
-  steerServo.writeMicroseconds(rawSteerUs ? rawSteerUs : toMicros(curSteer, STEER_RANGE_US, STEER_INVERT, STEER_TRIM_US));
-  throttleServo.writeMicroseconds(rawThrUs ? rawThrUs : toMicros(curThrottle, THROTTLE_RANGE_US, THROTTLE_INVERT, 0));
+  car::write(curSteer, curThrottle, rawSteerUs, rawThrUs);
   const uint32_t dt = micros() - t0;
   if (dt > flushMaxUs) flushMaxUs = dt;
 }
@@ -154,11 +130,7 @@ static void setArmed(bool a) {
 static void setLights(bool on) {
   if (on != lightsOn) dlog::verbose("lights %s", on ? "on" : "off");
   lightsOn = on;
-#if defined(LIGHTS_PULSE)
-  lightsServo.writeMicroseconds(on ? LIGHTS_ON_US : LIGHTS_OFF_US);
-#else
-  digitalWrite(PIN_LIGHTS, (on != (bool)LIGHTS_ACTIVE_LOW) ? HIGH : LOW);
-#endif
+  car::setLights(on);
 }
 
 /** One valid command from the phone ("usb") or from the debug drive test ("web"): the same rules apply to both. */
@@ -230,19 +202,13 @@ static bool webDrive(int steerUs, int throttleUs, bool arm, bool lights, const c
 void setup() {
   statusLedBegin();
 
-  steerServo.attach(PIN_STEER);
-  throttleServo.attach(PIN_THROTTLE);
-#if defined(LIGHTS_PULSE)
-  lightsServo.attach(PIN_LIGHTS);
-#else
-  pinMode(PIN_LIGHTS, OUTPUT);
-#endif
+  car::begin();
   goNeutral();
   setLights(false);
 
   Serial.begin(115200);
   Serial.println();
-  dlog::info("RemoteStream RC controller ready (" BOARD_NAME "), last reset: %s", dlog::resetReason());
+  dlog::info("RemoteStream RC controller ready (" BOARD_NAME ", car: %s), last reset: %s", car::NAME, dlog::resetReason());
   if (dlog::debug()) dlog::info("debug mode ON (build default)");
 
   carpage::driveFn() = webDrive;
@@ -295,6 +261,7 @@ void loop() {
   // OTA requests and the firmware upload are only looked at while the car is disarmed (and the radio is on).
   net::loop(!armed);
   flushOutputs();  // a web drive command may have changed the wanted values
+  car::tick(millis());  // analog readings of the H-bridge car
 
   updateStatusLed();
 
@@ -307,6 +274,7 @@ void loop() {
     Serial.printf("S armed=%d fs=%d steer=%d thr=%d lt=%d wifi=%d ok=%lu age=%lu bad=%lu", armed ? 1 : 0, failsafe ? 1 : 0, curSteer,
                   curThrottle, lightsOn ? 1 : 0, net::connected() ? 1 : 0, (unsigned long)framesOk, (unsigned long)(t - lastFrameMs),
                   (unsigned long)parser.dropped());
+    car::statusExtra(Serial);   // H-bridge car: " cur=<mA> vbat=<mV>"
     if (dlog::debug()) {
       Serial.printf(" dbg=1 lm=%lu rx=%lu", (unsigned long)(loopMaxUs / 1000), (unsigned long)bytesRx);
     }
@@ -331,6 +299,9 @@ void loop() {
   s.webAgeMs = webSeen ? (int32_t)(t - lastWebMs) : -1;
   s.failsafes = failsafeCount;
   s.arms = armCount;
+  s.car = car::NAME;
+  s.currentMa = car::currentMa();
+  s.vbatMv = car::vbatMv();
 
   if (t - lastSummaryMs >= 1000) {
     lastSummaryMs = t;

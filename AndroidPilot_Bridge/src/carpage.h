@@ -40,6 +40,9 @@ struct Stats {
   uint32_t failsafes = 0;    // times the failsafe has fired
   uint32_t arms = 0;
   uint32_t loopMaxMs = 0;    // slowest pass through loop() in the last second
+  const char* car = "";      // car type (car.h): "r30" or "hbridge"
+  int currentMa = -1;        // H-bridge car: motor current over the shunt, -1 = no reading
+  int vbatMv = -1;           // H-bridge car: battery voltage, -1 = no reading
 };
 
 inline Stats& stats() {
@@ -87,6 +90,7 @@ small{color:var(--mut)}
 <section id="drive" hidden>
 <h2>Drive test</h2>
 <p class="warn">Wheels off the ground. The sliders set the exact pulse width (50 Hz: duty cycle = width / 200). When this page stops sending (closed, tab hidden, connection lost) the car stops and disarms. Refused while the phone is connected.</p>
+<p class="warn" id="hbnote" hidden>H-bridge car: the sliders act like the stick of the Cockpit (1500 us = 0 %, 1000 / 2000 us = -100 / +100 %). The percent value then becomes the PWM duty of the motor inputs (50 to 100 %), nothing is a pulse on a pin.</p>
 <div class="row"><label><input type="checkbox" id="live"> Send commands</label>
 <label><input type="checkbox" id="spring" checked> Sliders spring back to neutral on release</label></div>
 <div class="sl"><b>Steering</b> <output id="sv"></output>
@@ -109,7 +113,8 @@ const upt=s=>(s/3600|0)+'h '+((s%3600)/60|0)+'m '+(s%60)+'s';
 function render(){
   const a=st.armed?'ARMED':'disarmed';
   const rows=[
-    ['Car',a+(st.failsafe?', failsafe (no frames)':'')+'   steer '+st.steer+' %, throttle '+st.thr+' %, lights '+(st.lt?'on':'off')],
+    ['Car','type '+st.car+', '+a+(st.failsafe?', failsafe (no frames)':'')+'   steer '+st.steer+' %, throttle '+st.thr+' %, lights '+(st.lt?'on':'off')],
+    ...(st.car==='hbridge'?[['Motor current',st.cur<0?'no reading':st.cur+' mA'],['Battery',st.vbat<0?'no reading':(st.vbat/1000).toFixed(2)+' V']]:[]),
     ['Frames','ok '+st.frames+' (USB '+st.usb+', web '+st.web+'), last USB '+ago(st.usbAge)+', last web '+ago(st.webAge)],
     ['Serial in',st.rx+' bytes, '+st.dropped+' dropped by the parser'],
     ['Failsafes',st.failsafes+' times, armed '+st.arms+' times'],
@@ -124,6 +129,7 @@ function render(){
   rows.forEach((r,i)=>{dt[i].textContent=r[0];dd[i].textContent=r[1]});
   $('dbg').checked=st.debug;
   $('drive').hidden=!st.debug;
+  $('hbnote').hidden=st.car!=='hbridge';
   $('arm').classList.toggle('on',st.armed); $('arm').textContent=st.armed?'Armed (tap to disarm)':'Arm';
   $('lt').classList.toggle('on',lt);
   const lg=$('log'); const stick=lg.scrollTop+lg.clientHeight>=lg.scrollHeight-8;
@@ -204,6 +210,9 @@ inline void sendState() {
   j += F(",\"steer\":"); j += String(s.steer);
   j += F(",\"thr\":"); j += String(s.throttle);
   j += F(",\"lt\":"); j += s.lights ? "true" : "false";
+  j += F(",\"car\":\""); appendEscaped(j, s.car); j += '"';
+  j += F(",\"cur\":"); j += String(s.currentMa);
+  j += F(",\"vbat\":"); j += String(s.vbatMv);
   j += F(",\"frames\":"); j += String((unsigned long)s.framesOk);
   j += F(",\"usb\":"); j += String((unsigned long)s.usbFrames);
   j += F(",\"web\":"); j += String((unsigned long)s.webFrames);

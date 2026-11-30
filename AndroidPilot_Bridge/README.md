@@ -33,6 +33,37 @@ The frame (`A5 seq steer throttle flags crc8`, CRC-8 poly 0x07), its reference v
   of servo and ESC). For the first test on the car use a small throttle: the web page's `&maxthr=` cap or the phone's throttle limit.
 * Anyone who can join the lobby can view **and** drive. Give the lobby a password before exposing the relay to the internet (the standard `Default` lobby has none).
 
+## Car types
+
+The firmware supports two kinds of cars; the **car type** decides what happens to the steering / throttle / lights commands ([`src/car.h`](src/car.h)).
+Arming, failsafe, the status line and the web page are the same for both. Choose the type with the PlatformIO env (suffix `_hb` = H-bridge):
+
+| | **R30-class** (default) | **H-bridge** |
+|---|---|---|
+| Car | steering servo + brushed ESC, lights on CH3 | two DC motors (drive and steering) behind driver chips with logic inputs (MX1919 / MX08L, the car of [ESPPilot](../ESPPilot/README.md)) |
+| Envs (USB / OTA) | `d1_mini`, `esp32s3` / `ota`, `ota_s3` | `d1_mini_hb`, `esp32s3_hb` / `ota_hb`, `ota_s3_hb` |
+| Output | RC pulses 1000..2000 us (50 Hz) | PWM 20 kHz, 10 bit; command 0..100 % becomes duty 50..100 % (the motors need about 50 % to move), dead zones 3 % / 5 %, steering releases at once on a quick fall (as in ESPPilot) |
+| Driving lines | steering, ESC | **4**: drive INA / INB, steering INA / INB (INA PWM + INB low = one way, INB PWM + INA low = the other, both low = coast) |
+| Lights | one logic level (CH3) | **2** low-side LED outputs, A and B, both follow the lights switch (on = pin low, off = pin open) |
+| Analog inputs | none | **2**: shunt voltage (motor current, `cur=` in the status line) and battery voltage (`vbat=`) |
+| Code | [`src/car_r30.h`](src/car_r30.h) | [`src/car_hbridge.h`](src/car_hbridge.h) |
+
+H-bridge pins (override each with a build flag, e.g. `-DPIN_LED_B=-1`; none is a boot-strapping pin):
+
+| | ESP32-S3 (DevKitC-1) | ESP8266 (D1 mini) |
+|---|---|---|
+| drive INA / INB | GPIO4 / GPIO5 | D1 (GPIO5) / D2 (GPIO4) |
+| steering INA / INB | GPIO6 / GPIO7 | D5 (GPIO14) / D6 (GPIO12) |
+| LED A / LED B | GPIO17 / GPIO18 | D7 (GPIO13) / D0 (GPIO16) |
+| shunt / battery (analog) | GPIO1 / GPIO2 (ADC1) | none / A0 (**the ESP8266 has only one analog input**; `-DPIN_SHUNT=A0 -DPIN_VBAT=-1` reads the shunt instead) |
+
+* Wire the inputs the way ESPPilot does (INA to the car's input A of each driver); `HB_STEER_INVERT` (default 1, as measured on that car) turns the steering direction, `HB_DRIVE_INVERT` the drive.
+  `HB_PWM_HZ`, `HB_SHUNT_OHM` (0.05) and `HB_VBAT_RATIO` (0.2023) are build flags too.
+* The LEDs sink their current into the pin (anode to the car's 3 V, resistor in series, 12 mA at most); the shunt and battery pins need the divider of the car board
+  (battery 8.1 V gives 1.64 V). The ESP32-S3 reads 0.15 to 2.5 V; the D1 mini's A0 reads 0 to 3.2 V.
+* The drive test of the status page (`/car`, debug mode) works for both types; for the H-bridge car the sliders act like the Cockpit's stick (see the note on the page).
+* **Not run on hardware yet** (build-tested for the ESP8266 and the ESP32-S3): check the direction of both motors, the steering centre and the two analog readings first, with the wheels off the ground.
+
 ## Targets
 
 All chip differences are in [`src/board.h`](src/board.h) (pins, servo output, status LED) and a few `#if` lines in `src/network.h`; the protocol,

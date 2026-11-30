@@ -35,6 +35,7 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 | Sensors (accel + GPS) | data channel `telemetry` to the browser; GPS fixes also go to the relay for the map of all cars |
 | Remote control (USB) | data channel `control` and the USB serial link to the bridge |
 | Rear-view camera | front camera as a second video track (not possible on every phone, see the root README) |
+| USB webcam (2nd stream) | a UVC webcam on the USB-OTG port as the second video track, in place of the rear-view camera (only one of the two can be on). 640x480 at 15 fps, at most 800 kbps, H.264 on the hardware encoder (the "USB webcam: H.264" switch; off = VP8 in software). If the phone cannot start a second hardware encoder next to the main picture, the app notices (camera frames but nothing encoded for 8 s), switches the setting off and restarts the stream with VP8 by itself; the cockpit shows it where it shows the rear view. The phone has one USB port: use a (powered) OTG hub for the webcam and the controller board together. Needs the camera permission (Android requires it for USB video devices) and the USB permission for the webcam on first use (tick "use by default"). The debug overlay shows a `usbcam` line with the state (`opening`, `running`, `no usb webcam`, ...) |
 
 All extras are off by default, so the negotiation is the same as in the frozen baseline while they are off.
 
