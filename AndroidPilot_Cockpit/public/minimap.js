@@ -81,9 +81,10 @@
 
   // ---- browser part ----------------------------------------------------------------------------
 
-  // Standard OpenStreetMap tiles (no key needed; a handful of tiles for a small hobby map is within their usage policy).
+  // Standard OpenStreetMap tiles, fetched and cached by the relay (Relay/tiles.js): straight from the browser OpenStreetMap blocks the request
+  // ("app is not following the tile usage policy") when the browser sends no Referer, which strict privacy settings do.
   // They are light, so the tile layer is darkened with a CSS filter to fit the night look.
-  const TILE_URL = (t) => `https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png`;
+  const TILE_URL = (t) => `/tiles/${t.z}/${t.x}/${t.y}.png`;
   const OFF_KEY = 'cockpit.minimap.off';
   const isRear = (name) => String(name).endsWith('-rear');
   const pretty = (name) => String(name).replace(/(\d+)$/, ' $1');

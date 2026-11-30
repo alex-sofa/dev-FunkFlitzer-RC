@@ -143,6 +143,8 @@ function serveFile(req, res, file) {
   });
 }
 
+const tileProxy = require('./tiles').createTiles();
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
@@ -190,6 +192,9 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ rooms: list, maxRooms: MAX_ROOMS }));
   }
+
+  // Map tiles of the minimap (OpenStreetMap through the relay's cache, see tiles.js)
+  if (tileProxy.handle(req, res, url.pathname)) return;
 
   // The browser sends spaces and other characters percent-encoded (media/Funk%20Flitzer.m4a): decode before looking for the file. The check
   // below (the result must stay inside PUBLIC_DIR) runs on the decoded path, so %2e%2e/ tricks do not get out.
