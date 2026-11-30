@@ -28,6 +28,7 @@ The relay serves three pages from `AndroidPilot_Cockpit/public/` (this folder, `
   A Wi-Fi camera streams while anyone watches, driver or spectator. Phone cars (WebRTC) are not in the split screen yet. The cars and cameras are looked up every 3 s (`GET /api/rooms`, `/api/tracks`); tiles appear and disappear by themselves.
   The **VIEW** page (`view.html`) is the same screen without an own car and without any control.
 * **ENTER to ARM:** while the car is linked and disarmed the cockpit shows a big green **ENTER to ARM** button in the middle (Enter, gamepad A or a click arms; it disappears while armed).
+* **Phone / tablet cockpit:** on a touch screen (or with `?touch=1`) the cockpit switches to a compact layout with an on-screen **joystick** (up / down = throttle, left / right = steering; `touchpad.js`), **BOOST** (hold), **LIGHTS** and **STOP** buttons, a big **TAP to ARM** button, ? (help) and full-screen buttons; the panels are hidden. The stick is analog: full deflection is 75 % throttle, BOOST lifts it to 100 %. `?stick=right` moves the stick to the right side. The help popup does not open by itself on a touch screen, scrolls if it is too tall and closes with the large x or a tap outside. The screen is kept awake while driving (secure context only). Test: `test/test-touchpad.js`.
 * **Rooms limit:** the relay's `MAX_ROOMS` now defaults to 12 (cars plus rear-view phones). Change the start script of an already running relay and restart it.
 * **Music:** the lobby plays a playlist (`PLAYLIST` in `index.html`: `media/Funk Flitzer.m4a`, then `media/lobby.m4a`, then it starts again; play/pause, volume
   and title in the small player at the bottom). The files are part of the repository; a missing file is skipped, and if none loads the player says so. The player shows title and artist and has a next-song button. The music starts when the page opens; if the browser blocks sound before the first
@@ -83,7 +84,7 @@ The car's status line from the relay shows in the control panel; there is no tel
 | top right | latency timer (`&timer=1` or key **T**) |
 | bottom left | car control status (see [AndroidPilot_Bridge/README.md](../AndroidPilot_Bridge/README.md)) |
 | bottom right | connection stats (codec, fps, jitter buffer, decode, RTT) |
-| popup at start | keys and gamepad help; close with ×, **Got it** or **Esc**, reopen with **H**, "don't show again" is remembered (`&help=1` forces it) |
+| popup at start | keys and gamepad help (on a touch screen: touch help, only on request via ?); close with ×, **Got it**, **Esc** or a tap outside, reopen with **H**, "don't show again" is remembered (`&help=1` forces it) |
 
 Driving: **W/A/S/D** or arrow keys, **Enter** arms, **Space** stops, **L** or **X** lights (gamepad **X**; on a PlayStation pad that is Square), gamepad see the popup. There is no separate control on/off step: control is always on and
 **arming** (Enter / pad A) is the one safety step before the car moves.

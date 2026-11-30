@@ -74,6 +74,7 @@
     let padName = '';
     let prevPadArm = false, prevPadStop = false, prevPadLights = false;
     const keys = new Set();
+    const virt = { st: 0, th: 0, boost: false };         // on-screen joystick (touchpad.js): -100..100, and the BOOST button
 
     function attach(channel) {
       dc = channel;
@@ -145,8 +146,13 @@
       steer = steerApproach(steer, kSt);
       throttle = approach(throttle, kTh);
 
-      const st = pad && Math.abs(pad.st) > Math.abs(steer) ? pad.st : steer;
-      let th = pad && Math.abs(pad.th) > Math.abs(throttle) ? pad.th : throttle;
+      // The largest deflection of keyboard, gamepad and on-screen stick wins on each axis. The stick is analog: full deflection is 75 %, BOOST lifts it to 100 %.
+      const pick = (a, b) => (Math.abs(b) > Math.abs(a) ? b : a);
+      let st = steer;
+      let th = throttle;
+      if (pad) { st = pick(st, pad.st); th = pick(th, pad.th); }
+      st = pick(st, virt.st);
+      th = pick(th, virt.th * (virt.boost ? KEY_BOOST : KEY_MAX) / 100);
       th = Math.max(-maxThrottle, Math.min(maxThrottle, th));
 
       if (!armed) { sendFrame(0, 0, lightFlag()); } else { sendFrame(st, th, FLAG_ARM | lightFlag()); }
@@ -174,7 +180,7 @@
         'keys   Enter arm/disarm   Space STOP   L / X lights   arrows/WASD drive (max 75 %, hold Shift = BOOST 100 %)   pad: A arm, B stop, X lights, RT/LT drive';
     }
 
-    function disarmNow() { armed = false; steer = 0; throttle = 0; keys.clear(); if (enabled) sendBurst(); }
+    function disarmNow() { armed = false; steer = 0; throttle = 0; virt.st = 0; virt.th = 0; virt.boost = false; keys.clear(); if (enabled) sendBurst(); }
 
     if (useKeyboard) {
       addEventListener('keydown', (e) => {
@@ -198,7 +204,11 @@
     // arm(): the on-screen "ENTER to ARM" button; linked(): the control channel to the car is open
     const arm = () => { if (enabled) armed = true; };
     const linked = () => !!(dc && dc.readyState === 'open');
-    return { attach, detach, setEnabled, state, arm, linked, isEnabled: () => enabled, isArmed: () => armed };
+    // On-screen controls (touchpad.js): stick position in percent, BOOST held, STOP, lights
+    const setVirtual = (st, th) => { virt.st = clamp100(st); virt.th = clamp100(th); };
+    const setBoost = (on) => { virt.boost = !!on; };
+    const toggleLights = () => { if (enabled) lights = !lights; };
+    return { attach, detach, setEnabled, state, arm, linked, setVirtual, setBoost, toggleLights, stop: disarmNow, isEnabled: () => enabled, isArmed: () => armed };
   }
 
   api.createController = createController;

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Cockpit</title>
 <style>
   :root { color-scheme: dark; --panel: rgba(0,0,0,.62); --accent: #8fb8ff; --warn: #ffb86b; --edge: #2a2f36; }
@@ -74,6 +74,7 @@
 
   /* instructions popup */
   #help { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, 92vw);
+    max-height: calc(100% - 16px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
     box-sizing: border-box; padding: 18px 22px; border-radius: 12px; background: #14181d; border: 1px solid #333b45;
     box-shadow: 0 12px 40px rgba(0,0,0,.6); font: 14px/1.5 system-ui, sans-serif; z-index: 10; display: none; }
   #help.open { display: block; }
@@ -85,12 +86,30 @@
   kbd { display: inline-block; min-width: 18px; padding: 1px 6px; border: 1px solid #4a525d; border-bottom-width: 2px;
     border-radius: 4px; background: #1d232a; font: 12px ui-monospace, monospace; text-align: center; }
   #help .note { margin-top: 12px; color: #9aa4b1; font-size: 13px; }
-  #helpClose { position: absolute; top: 8px; right: 10px; border: 0; background: none; color: #9aa4b1;
-    font-size: 24px; line-height: 1; cursor: pointer; }
+  /* sticky: stays in view while the text scrolls, and big enough for a thumb */
+  #helpClose { position: sticky; top: 0; float: right; margin: -10px -12px 0 8px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #232a32; color: #d7dde5;
+    font-size: 28px; line-height: 1; cursor: pointer; }
   #helpClose:hover { color: #fff; }
   #help .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
   #help .foot label { color: #9aa4b1; font-size: 13px; }
   #helpOk { padding: 6px 18px; border: 0; border-radius: 6px; background: var(--accent); color: #0b0d10; font-weight: 600; cursor: pointer; }
+
+  #help .touchhelp { display: none; }
+  body.touch #help .desk { display: none; }
+  body.touch #help .touchhelp { display: block; }
+  #helpBtn, #fsBtn { display: none; z-index: 7; border: 0; color: var(--accent); cursor: pointer; font: 700 16px system-ui, sans-serif; white-space: normal; min-width: 40px; min-height: 40px; }
+  body.touch #helpBtn, body.touch #fsBtn { display: block; }
+  #helpBtn { top: 8px; left: 8px; }
+  #fsBtn { top: 8px; left: 58px; }
+
+  /* phones and tablets: pictures first; the stick, STOP, LIGHTS and BOOST (touchpad.js) sit in the bottom corners */
+  html, body { overscroll-behavior: none; }
+  body.touch { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  body.touch #leftcol, body.touch #inputs, body.touch #minimap, body.touch #ctl, body.touch #stats { display: none !important; }
+  body.touch #hud { top: 8px; left: 108px; bottom: auto; right: auto; max-width: 40vw; padding: 4px 8px; font-size: 11px; }
+  body.touch #lobbyLink { top: 8px; right: 8px; padding: 10px 12px; }
+  body.touch #layoutBtn { top: 8px; right: 96px; padding: 10px 12px; }
+  body.touch #armBtn { padding: 22px 40px; font-size: clamp(26px, 7vw, 48px); }
 
   @media (max-width: 760px) { #leftcol { min-width: 230px; } #rear { max-width: 36vw; } }
 </style>
@@ -120,6 +139,8 @@
   </div>
 
   <button id="armBtn" type="button"><kbd>ENTER</kbd> to ARM</button>
+  <button id="helpBtn" class="panel" type="button" aria-label="Help">?</button>
+  <button id="fsBtn" class="panel" type="button" aria-label="Full screen">&#x26F6;</button>
 
   <div id="mirror"><video id="rear" autoplay muted playsinline></video><span>REAR</span></div>
 
@@ -135,6 +156,20 @@
   <div id="help" role="dialog" aria-label="Cockpit instructions">
     <button id="helpClose" aria-label="Close">&times;</button>
     <h2>Cockpit</h2>
+    <div class="touchhelp">
+      <h3>Touch</h3>
+      <table>
+        <tr><td>tap <b>ARM</b></td><td>the car only moves while armed</td></tr>
+        <tr><td>joystick</td><td>up / down = throttle (at most 75 %), left / right = steering</td></tr>
+        <tr><td>hold BOOST</td><td>throttle up to 100 %</td></tr>
+        <tr><td>STOP</td><td>disarm at once (also when you leave the page)</td></tr>
+        <tr><td>LIGHTS</td><td>lights on / off</td></tr>
+        <tr><td>&#x26F6;</td><td>full screen</td></tr>
+        <tr><td>?</td><td>this help</td></tr>
+      </table>
+      <div class="note">Layout: "Layout" at the top switches the split screen. Add <b>?stick=right</b> to the address to put the stick on the right.</div>
+    </div>
+    <div class="desk">
     <div>Drive the car with the keyboard or a gamepad.</div>
 
     <h3>Keyboard</h3>
@@ -164,6 +199,7 @@
       (player names are set in the lobby). Bottom right: connection stats.
       The phone app needs "Remote control", "Sensors" and "Rear-view camera" switched on for those parts.
     </div>
+    </div>
     <div class="foot">
       <label><input type="checkbox" id="helpHide"> Don't show this again</label>
       <button id="helpOk">Got it</button>
@@ -171,6 +207,7 @@
   </div>
 </div>
 <script src="control.js"></script>
+<script src="touchpad.js"></script>
 <script src="telemetry.js"></script>
 <script src="login.js"></script>
 <script src="trackview.js"></script>
@@ -188,6 +225,9 @@ const rearVideo = document.getElementById('rear');
 const mirror = document.getElementById('mirror');
 
 const params = new URLSearchParams(location.search);
+// Touch screen (phone, tablet): on-screen stick and buttons, compact layout. ?touch=1 forces it, ?touch=0 switches it off.
+const isTouch = params.get('touch') === '1' || (params.get('touch') !== '0' && matchMedia('(pointer: coarse)').matches);
+if (isTouch) document.body.classList.add('touch');
 const auth = CockpitLogin.current();   // { lobby, password } from the address (then remembered in cookies) or from the cookies
 document.getElementById('lobbyLink').href = CockpitLogin.url('index.html', {}, auth);
 // Rear view from a second sender: ?rear=car1-rear (another phone running the app in that room).
@@ -215,7 +255,17 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeHelp();
   else if (e.key === 'h' || e.key === 'H') helpEl.classList.toggle('open');
 });
-if (params.get('help') || !helpHidden()) helpEl.classList.add('open');
+// open at the start on a computer (unless hidden for good); on a touch screen only on request: the ? button or ?help=1
+if (params.get('help') || (!isTouch && !helpHidden())) helpEl.classList.add('open');
+document.getElementById('helpBtn').onclick = () => helpEl.classList.toggle('open');
+// a tap anywhere outside the popup closes it, and only that: the click is swallowed so it does not also press the button underneath
+document.addEventListener('click', (e) => {
+  if (helpEl.classList.contains('open') && !helpEl.contains(e.target) && !e.target.closest('#helpBtn')) {
+    e.stopPropagation();
+    e.preventDefault();
+    closeHelp();
+  }
+}, true);
 
 // Per-frame "arrived -> displayed" time (smoothed), from requestVideoFrameCallback metadata.
 let displayMs = 0;
@@ -254,6 +304,20 @@ const tele = CockpitTelemetry.createTelemetry(document.getElementById('tele'));
 
 // Control inputs (same look as the g-force bars): what is being sent to the car right now.
 document.getElementById('armBtn').onclick = () => rc.arm();
+if (isTouch) {
+  document.getElementById('armBtn').textContent = 'TAP to ARM';
+  TouchPad.create({ rc, side: params.get('stick') === 'right' ? 'right' : 'left' });
+  document.getElementById('fsBtn').onclick = () => {
+    const d = document.documentElement;
+    try { if (document.fullscreenElement) document.exitFullscreen(); else (d.requestFullscreen || d.webkitRequestFullscreen).call(d); } catch {}
+  };
+  // keep the screen on while driving (secure context only; harmless where it is missing)
+  if (navigator.wakeLock) {
+    const keep = () => navigator.wakeLock.request('screen').catch(() => {});
+    keep();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) keep(); });
+  }
+}
 (function inputsPanel() {
   const el = (id) => document.getElementById(id);
   const geo = (pct) => { const f = Math.max(-1, Math.min(1, pct / 100)); const w = Math.abs(f) * 50; return { left: f >= 0 ? 50 : 50 - w, width: w }; };
