@@ -108,7 +108,11 @@ class WebRtcStreamer(
         // An error or disconnect is kept: the camera closes right after it and must not hide the cause.
         override fun onCameraError(errorDescription: String) {
             Log.e(TAG, "rear camera error: $errorDescription"); rearState = "error: $errorDescription"
-            listener.onState("Rear-view camera unavailable on this phone: $errorDescription")
+            listener.onState(
+                if (errorDescription.contains("too many", ignoreCase = true))
+                    "This phone cannot run front and back camera at once. Switch \"Rear-view camera\" off: use the USB webcam, or a second phone as rear view."
+                else "Rear-view camera unavailable on this phone: $errorDescription"
+            )
         }
         override fun onCameraDisconnected() { Log.e(TAG, "rear camera disconnected"); rearState = "disconnected" }
         override fun onCameraFreezed(errorDescription: String) {
