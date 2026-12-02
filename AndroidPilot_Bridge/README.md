@@ -57,6 +57,7 @@ H-bridge pins (override each with a build flag, e.g. `-DPIN_LED_B=-1`; none is a
 | LED A / LED B | GPIO17 / GPIO18 | D7 (GPIO13) / D0 (GPIO16) |
 | shunt / battery (analog) | GPIO1 / GPIO2 (ADC1) | none / A0 (**the ESP8266 has only one analog input**; `-DPIN_SHUNT=A0 -DPIN_VBAT=-1` reads the shunt instead) |
 
+* **Wiring drawing and pin table for the D1 mini: [hardware/PINOUT.md](hardware/PINOUT.md)** ([SVG](hardware/d1mini-hbridge-wiring.svg)).
 * Wire the inputs the way ESPPilot does (INA to the car's input A of each driver); `HB_STEER_INVERT` (default 1, as measured on that car) turns the steering direction, `HB_DRIVE_INVERT` the drive.
   `HB_PWM_HZ`, `HB_SHUNT_OHM` (0.05) and `HB_VBAT_RATIO` (0.2023) are build flags too.
 * The LEDs sink their current into the pin (anode to the car's 3 V, resistor in series, 12 mA at most); the shunt and battery pins need the divider of the car board

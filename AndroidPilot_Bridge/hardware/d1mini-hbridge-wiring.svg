@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 957" width="1200" height="957" font-family="Segoe UI, Arial, sans-serif">
+<rect x="0" y="0" width="1200" height="957" fill="#ffffff"/>
+<text x="20" y="30" font-size="19" fill="#1b1f24" text-anchor="start" font-weight="bold">AndroidPilot_Bridge, H-bridge car, on a Wemos D1 mini (ESP8266): pinout</text>
+<text x="20" y="52" font-size="12" fill="#667085" text-anchor="start" font-weight="normal">Build: pio run -e d1_mini_hb -t upload (pins in src/car_hbridge.h). Left and right header row are drawn top to bottom, as on the board with the ESP-12F antenna at the top and the USB-C port at the bottom.</text>
+<text x="20" y="70" font-size="12" fill="#667085" text-anchor="start" font-weight="normal">The board is powered by the phone over USB: no 5 V wire to the car, only GND and the signal wires. Check the printed labels on your board before soldering.</text>
+<rect x="430" y="90" width="300" height="425" rx="10" fill="#e8f1ff" stroke="#1769e0" stroke-width="2"/>
+<rect x="535" y="94" width="90" height="16" rx="3" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="580" y="106" font-size="10.5" fill="#1b1f24" text-anchor="middle" font-weight="bold">antenna end</text>
+<text x="580" y="134" font-size="13" fill="#1b1f24" text-anchor="middle" font-weight="bold">Wemos D1 mini</text>
+<text x="452" y="134" font-size="11" fill="#667085" text-anchor="start" font-weight="normal">left row</text>
+<text x="708" y="134" font-size="11" fill="#667085" text-anchor="end" font-weight="normal">right row</text>
+<rect x="525" y="487" width="110" height="18" rx="3" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="580" y="500" font-size="11" fill="#1b1f24" text-anchor="middle" font-weight="bold">USB-C end</text>
+<circle cx="452" cy="165" r="5" fill="#98a2b3"/>
+<text x="464" y="169" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">RST</text>
+<text x="418" y="169" font-size="11.5" fill="#98a2b3" text-anchor="end" font-weight="normal">reset</text>
+<circle cx="452" cy="205" r="5" fill="#1b1f24"/>
+<text x="464" y="209" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">A0</text>
+<path d="M452 205 L430 205" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<path d="M430 205 L380 205" stroke="#1b1f24" stroke-width="2.5" fill="none"/>
+<text x="370" y="209" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="normal">battery  &gt;  pad of the battery voltage divider (1.639 V at 8.1 V)</text>
+<circle cx="452" cy="245" r="5" fill="#e07b00"/>
+<text x="464" y="249" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">D0  GPIO16</text>
+<path d="M452 245 L430 245" stroke="#e07b00" stroke-width="3" fill="none"/>
+<path d="M430 245 L380 245" stroke="#e07b00" stroke-width="2.5" fill="none"/>
+<text x="370" y="249" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="normal">LED_B  &gt;  LED cathode pad (low side)</text>
+<circle cx="452" cy="285" r="5" fill="#1769e0"/>
+<text x="464" y="289" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">D5  GPIO14</text>
+<path d="M452 285 L430 285" stroke="#1769e0" stroke-width="3" fill="none"/>
+<path d="M430 285 L380 285" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<rect x="340" y="278" width="40" height="14" rx="2" fill="#ffffff" stroke="#1769e0" stroke-width="1.5"/>
+<text x="360" y="275" font-size="10.5" fill="#667085" text-anchor="middle" font-weight="normal">1 kohm</text>
+<path d="M380 285 L340 285" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<text x="330" y="289" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="normal">STEER_INA  &gt;  MX08L INA (pin 2)</text>
+<circle cx="452" cy="325" r="5" fill="#1769e0"/>
+<text x="464" y="329" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">D6  GPIO12</text>
+<path d="M452 325 L430 325" stroke="#1769e0" stroke-width="3" fill="none"/>
+<path d="M430 325 L380 325" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<rect x="340" y="318" width="40" height="14" rx="2" fill="#ffffff" stroke="#1769e0" stroke-width="1.5"/>
+<text x="360" y="315" font-size="10.5" fill="#667085" text-anchor="middle" font-weight="normal">1 kohm</text>
+<path d="M380 325 L340 325" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<text x="330" y="329" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="normal">STEER_INB  &gt;  MX08L INB (pin 3)</text>
+<circle cx="452" cy="365" r="5" fill="#e07b00"/>
+<text x="464" y="369" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">D7  GPIO13</text>
+<path d="M452 365 L430 365" stroke="#e07b00" stroke-width="3" fill="none"/>
+<path d="M430 365 L380 365" stroke="#e07b00" stroke-width="2.5" fill="none"/>
+<text x="370" y="369" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="normal">LED_A  &gt;  LED cathode pad (low side)</text>
+<circle cx="452" cy="405" r="5" fill="#98a2b3"/>
+<text x="464" y="409" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">D8  GPIO15</text>
+<text x="418" y="409" font-size="11.5" fill="#98a2b3" text-anchor="end" font-weight="normal">boot strapping: not used</text>
+<circle cx="452" cy="445" r="5" fill="#98a2b3"/>
+<text x="464" y="449" font-size="12.5" fill="#667085" text-anchor="start" font-weight="normal">3V3</text>
+<text x="418" y="449" font-size="11.5" fill="#98a2b3" text-anchor="end" font-weight="normal">3.3 V out: do not feed</text>
+<circle cx="708" cy="165" r="5" fill="#98a2b3"/>
+<text x="696" y="169" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">TX  GPIO1</text>
+<text x="742" y="169" font-size="11.5" fill="#98a2b3" text-anchor="start" font-weight="normal">serial (USB chip)</text>
+<circle cx="708" cy="205" r="5" fill="#98a2b3"/>
+<text x="696" y="209" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">RX  GPIO3</text>
+<text x="742" y="209" font-size="11.5" fill="#98a2b3" text-anchor="start" font-weight="normal">serial (USB chip)</text>
+<circle cx="708" cy="245" r="5" fill="#1769e0"/>
+<text x="696" y="249" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="bold">D1  GPIO5</text>
+<path d="M708 245 L730 245" stroke="#1769e0" stroke-width="3" fill="none"/>
+<path d="M730 245 L780 245" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<rect x="780" y="238" width="40" height="14" rx="2" fill="#ffffff" stroke="#1769e0" stroke-width="1.5"/>
+<text x="800" y="235" font-size="10.5" fill="#667085" text-anchor="middle" font-weight="normal">1 kohm</text>
+<path d="M780 245 L820 245" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<text x="830" y="249" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">DRIVE_INA  &gt;  MX1919 INA1 + INA2 (pins 2 + 6)</text>
+<circle cx="708" cy="285" r="5" fill="#1769e0"/>
+<text x="696" y="289" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="bold">D2  GPIO4</text>
+<path d="M708 285 L730 285" stroke="#1769e0" stroke-width="3" fill="none"/>
+<path d="M730 285 L780 285" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<rect x="780" y="278" width="40" height="14" rx="2" fill="#ffffff" stroke="#1769e0" stroke-width="1.5"/>
+<text x="800" y="275" font-size="10.5" fill="#667085" text-anchor="middle" font-weight="normal">1 kohm</text>
+<path d="M780 285 L820 285" stroke="#1769e0" stroke-width="2.5" fill="none"/>
+<text x="830" y="289" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">DRIVE_INB  &gt;  MX1919 INB1 + INB2 (pins 3 + 7)</text>
+<circle cx="708" cy="325" r="5" fill="#98a2b3"/>
+<text x="696" y="329" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">D3  GPIO0</text>
+<text x="742" y="329" font-size="11.5" fill="#98a2b3" text-anchor="start" font-weight="normal">boot strapping: not used</text>
+<circle cx="708" cy="365" r="5" fill="#98a2b3"/>
+<text x="696" y="369" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">D4  GPIO2</text>
+<text x="742" y="369" font-size="11.5" fill="#98a2b3" text-anchor="start" font-weight="normal">on-board LED (status LED)</text>
+<circle cx="708" cy="405" r="5" fill="#1b1f24"/>
+<text x="696" y="409" font-size="12.5" fill="#1b1f24" text-anchor="end" font-weight="bold">G</text>
+<path d="M708 405 L730 405" stroke="#1b1f24" stroke-width="3" fill="none"/>
+<path d="M730 405 L780 405" stroke="#1b1f24" stroke-width="2.5" fill="none"/>
+<text x="790" y="409" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">GND  &gt;  common GND (battery minus side of the car)</text>
+<circle cx="708" cy="445" r="5" fill="#98a2b3"/>
+<text x="696" y="449" font-size="12.5" fill="#667085" text-anchor="end" font-weight="normal">5V</text>
+<text x="742" y="449" font-size="11.5" fill="#98a2b3" text-anchor="start" font-weight="normal">from the phone (USB): NOT connected to the car</text>
+<text x="20" y="551" font-size="15" fill="#1b1f24" text-anchor="start" font-weight="bold">Connections</text>
+<rect x="20" y="563" width="110" height="22" fill="#e8f1ff" stroke="#667085" stroke-width="1.5"/>
+<text x="26" y="578" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">D1 mini pin</text>
+<rect x="130" y="563" width="120" height="22" fill="#e8f1ff" stroke="#667085" stroke-width="1.5"/>
+<text x="136" y="578" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">Signal</text>
+<rect x="250" y="563" width="400" height="22" fill="#e8f1ff" stroke="#667085" stroke-width="1.5"/>
+<text x="256" y="578" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">Goes to</text>
+<rect x="650" y="563" width="330" height="22" fill="#e8f1ff" stroke="#667085" stroke-width="1.5"/>
+<text x="656" y="578" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="bold">Part</text>
+<rect x="20" y="585" width="110" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="26" y="600" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">D1 (right)</text>
+<rect x="130" y="585" width="120" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="136" y="600" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">DRIVE_INA</text>
+<rect x="250" y="585" width="400" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="256" y="600" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">MX1919 INA1 + INA2 (pins 2 + 6, tied together)</text>
+<rect x="650" y="585" width="330" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="656" y="600" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">1 kohm in series, at the ESP end</text>
+<rect x="20" y="607" width="110" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="26" y="622" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">D2 (right)</text>
+<rect x="130" y="607" width="120" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="136" y="622" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">DRIVE_INB</text>
+<rect x="250" y="607" width="400" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="256" y="622" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">MX1919 INB1 + INB2 (pins 3 + 7, tied together)</text>
+<rect x="650" y="607" width="330" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="656" y="622" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">1 kohm in series, at the ESP end</text>
+<rect x="20" y="629" width="110" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="26" y="644" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">D5 (left)</text>
+<rect x="130" y="629" width="120" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="136" y="644" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">STEER_INA</text>
+<rect x="250" y="629" width="400" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="256" y="644" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">MX08L INA (pin 2)</text>
+<rect x="650" y="629" width="330" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="656" y="644" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">1 kohm in series, at the ESP end</text>
+<rect x="20" y="651" width="110" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="26" y="666" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">D6 (left)</text>
+<rect x="130" y="651" width="120" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="136" y="666" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">STEER_INB</text>
+<rect x="250" y="651" width="400" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="256" y="666" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">MX08L INB (pin 3)</text>
+<rect x="650" y="651" width="330" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="656" y="666" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">1 kohm in series, at the ESP end</text>
+<rect x="20" y="673" width="110" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="26" y="688" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">D7 (left)</text>
+<rect x="130" y="673" width="120" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="136" y="688" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">LED_A</text>
+<rect x="250" y="673" width="400" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="256" y="688" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">LED cathode pad (LED resistor is on the car board)</text>
+<rect x="650" y="673" width="330" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="656" y="688" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">direct</text>
+<rect x="20" y="695" width="110" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="26" y="710" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">D0 (left)</text>
+<rect x="130" y="695" width="120" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="136" y="710" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">LED_B</text>
+<rect x="250" y="695" width="400" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="256" y="710" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">LED cathode pad (low side)</text>
+<rect x="650" y="695" width="330" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="656" y="710" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">direct</text>
+<rect x="20" y="717" width="110" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="26" y="732" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">A0 (left)</text>
+<rect x="130" y="717" width="120" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="136" y="732" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">battery</text>
+<rect x="250" y="717" width="400" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="256" y="732" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">pad of the battery voltage divider (1.639 V at 8.1 V)</text>
+<rect x="650" y="717" width="330" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="656" y="732" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">direct; the D1 mini loads it with 320 kohm, see notes</text>
+<rect x="20" y="739" width="110" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="26" y="754" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">G (right)</text>
+<rect x="130" y="739" width="120" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="136" y="754" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">ground</text>
+<rect x="250" y="739" width="400" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="256" y="754" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal">battery minus side of the car</text>
+<rect x="650" y="739" width="330" height="22" fill="#ffffff" stroke="#667085" stroke-width="1.5"/>
+<text x="656" y="754" font-size="12.5" fill="#1b1f24" text-anchor="start" font-weight="normal"></text>
+<text x="20" y="795" font-size="14" fill="#1b1f24" text-anchor="start" font-weight="bold">Notes</text>
+<text x="20" y="815" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">Only ONE analog input on the ESP8266: the battery on A0. The shunt (motor current) is not connected; -DPIN_SHUNT=A0 -DPIN_VBAT=-1 reads the shunt instead. The ESP32-S3 has both.</text>
+<text x="20" y="833" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">A0 of the D1 mini reads 0 to 3.2 V through its own 220 kohm / 100 kohm divider, which loads the car divider pad: calibrate with a meter and set -DHB_VBAT_RATIO=&lt;value&gt;.</text>
+<text x="20" y="851" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">D3 / D4 / D8 are boot-strapping pins (GPIO0 / 2 / 15) and are not used; D4 is the status LED of the Bridge. Both LED outputs follow the lights switch (on = pin low, off = open).</text>
+<text x="20" y="869" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">The car logic runs at 3.0 V, the ESP gives 3.3 V: the 1 kohm resistors protect the driver inputs. Check with a meter before connecting: each of the 4 motor pins reads about 0 V while the board is powered.</text>
+<text x="20" y="887" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">Not run on hardware yet. First test with the wheels off the ground and the motor supply of the car board disconnected.</text>
+<text x="20" y="905" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">A motor that runs the wrong way: swap its INA / INB wires, or build with -DHB_STEER_INVERT=0/1 or -DHB_DRIVE_INVERT=0/1.</text>
+<text x="20" y="923" font-size="12" fill="#1b1f24" text-anchor="start" font-weight="normal">PWM is software generated on the ESP8266 (20 kHz). If the motors stutter or whine, try -DHB_PWM_HZ=1000.</text>
+</svg>
