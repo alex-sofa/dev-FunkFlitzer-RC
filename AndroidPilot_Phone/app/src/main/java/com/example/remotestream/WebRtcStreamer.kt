@@ -703,12 +703,12 @@ class WebRtcStreamer(
         const val REAR_HEIGHT = 240
         const val REAR_FPS = 5
         const val REAR_MAX_BITRATE_BPS = 300_000
-        // USB webcam as the second stream: 4:3 like the cockpit's mirror, much sharper and smoother than the front camera's
-        // mirror picture, VP8 in software, so the rate stays moderate.
+        // USB webcam as the second stream. Measured on the nova 5T with a Logitech C270 (raw modes): complete pictures at
+        // 640x480 20 / 10 fps, 640x360 15, 432x240 30, 320x240 30; cut off at 640x360 20 / 30, 640x480 15, 864x480 15.
         const val USB_WIDTH = 640
         const val USB_HEIGHT = 480
-        const val USB_FPS = 15
-        const val USB_MAX_BITRATE_BPS = 800_000   // H.264 on the hardware encoder or VP8, see usbH264
+        const val USB_FPS = 20
+        const val USB_MAX_BITRATE_BPS = 1_200_000   // H.264 on the hardware encoder or VP8, see usbH264; adds to the car's Wi-Fi uplink
         const val USB_STALL_TICKS = 8             // seconds with camera frames but no encoded frame before the VP8 fallback
     }
 }

@@ -239,6 +239,8 @@ const statusEl = document.getElementById('status');
 const statsEl = document.getElementById('stats');
 const video = document.getElementById('v');
 const rearVideo = document.getElementById('rear');
+// The mirror takes the shape of the picture (4:3 front camera, 16:9 USB webcam) instead of cutting its sides off.
+rearVideo.addEventListener('resize', () => { if (rearVideo.videoWidth && rearVideo.videoHeight) rearVideo.style.aspectRatio = `${rearVideo.videoWidth} / ${rearVideo.videoHeight}`; });
 const mirror = document.getElementById('mirror');
 
 const params = new URLSearchParams(location.search);

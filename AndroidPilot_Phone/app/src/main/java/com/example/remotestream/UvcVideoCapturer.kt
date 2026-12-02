@@ -53,6 +53,7 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
     @Volatile private var frames = 0L
     @Volatile private var truncated = 0      // sampled pictures of the running attempt that arrived cut off
     @Volatile private var sampled = 0
+    @Volatile private var lastFill = 100     // percent of the picture height that arrived in the last sample
     private var generation = 0             // library thread: a new value cancels the pending attempts
 
     override fun initialize(surfaceTextureHelper: SurfaceTextureHelper, applicationContext: Context, capturerObserver: CapturerObserver) {
@@ -164,13 +165,19 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         val i420 = try { frame.buffer.toI420() } catch (e: Exception) { Log.w(TAG, "sample", e); null } ?: return
         try {
             val y = i420.dataY
-            fun brightest(from: Int, to: Int): Int {
-                var max = 0
-                for (row in from until to step 4) for (col in 0 until i420.width step 4) max = maxOf(max, y.get(row * i420.strideY + col).toInt() and 0xFF)
-                return max
+            // A row the camera never filled is one flat black; a real row, even in a dark room, has noise.
+            fun empty(row: Int): Boolean {
+                val first = y.get(row * i420.strideY).toInt() and 0xFF
+                if (first > BLACK_LUMA) return false
+                for (col in 4 until i420.width step 4) if ((y.get(row * i420.strideY + col).toInt() and 0xFF) != first) return false
+                return true
             }
+            var last = i420.height - 1
+            while (last >= 0 && empty(last)) last -= 4
+            if (last < 0) return                       // all flat black (lens covered): nothing to judge
             sampled++
-            if (brightest(i420.height * 3 / 4, i420.height) <= BLACK_LUMA && brightest(0, i420.height / 8) > BLACK_LUMA * 3) truncated++
+            lastFill = (last + 1) * 100 / i420.height
+            if (lastFill < MIN_FILL_PERCENT) truncated++
         } finally {
             i420.release()
         }
@@ -196,6 +203,7 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
             helper?.setTextureSize(a.size.width, a.size.height)
             cam.setPreviewDisplay(surface)
             cam.startPreview()
+            tune(cam)
             Log.i(TAG, "usb webcam: trying $name")
         } catch (e: Exception) {
             Log.w(TAG, "usb webcam: $name refused: ${e.message}")
@@ -213,12 +221,31 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
             handler?.postDelayed({ if (gen == generation) tryAttempt(ctrlBlock, attempts, i + 1) }, 500)
         }, MODE_WAIT_MS)
     }
+    /**
+     * Webcam settings for a driving picture. "Auto exposure priority" lets a webcam lower its frame rate in dim light (a C270
+     * halves it): off, so the rate stays and the picture gets darker instead. Mains flicker filter for 50 Hz. A webcam without
+     * these controls simply keeps its defaults.
+     */
+    private fun tune(cam: UVCCamera) {
+        try {
+            val c = cam.control ?: return
+            c.updateAutoExposurePriorityLimit()
+            val before = c.autoExposurePriority
+            c.autoExposurePriority = 0
+            c.updatePowerlineFrequencyLimit()
+            c.powerlineFrequency = POWERLINE_50HZ
+            Log.i(TAG, "usb webcam: exposure priority $before -> ${c.autoExposurePriority}, power line ${c.powerlineFrequency}")
+        } catch (e: Exception) {
+            Log.w(TAG, "usb webcam: settings not applied: ${e.message}")
+        }
+    }
+
     private fun describe(s: Size) = "${s.width}x${s.height} ${if (s.type == UVCCamera.UVC_VS_FRAME_MJPEG) "MJPEG" else "YUYV"} ${s.fps} fps"
 
     /**
      * Modes to try, best first. Raw YUYV before compressed MJPEG: on the Huawei nova 5T with a Logitech C270 the MJPEG modes
-     * delivered no picture at all, raw ones work. Raw 640x480 at 15 fps arrived cut off (more USB data per second than this phone
-     * takes), hence the lower rates and the steps down.
+     * delivered no picture at all, raw ones work (with the exposure priority switched off, see [tune]: 640x480 at 20 fps). Modes
+     * the USB link cannot carry are refused or arrive cut off, hence the steps down.
      */
     private fun candidates(offered: List<Size>): List<Size> {
         val mjpeg = UVCCamera.UVC_VS_FRAME_MJPEG
@@ -227,8 +254,8 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
             return src.clone().also { it.fps = UsbWebcamMode.fpsFor(src.fpsList.orEmpty(), fps, src.fps) }
         }
         val list = listOfNotNull(
-            find(wantW, wantH, false, 10), find(wantW, wantH, false, 5), find(432, 240, false, 15), find(320, 240, false, 15),
-            find(176, 144, false, 15), find(160, 120, false, 15), find(320, 240, true, 30), find(160, 120, true, 30),
+            find(wantW, wantH, false, wantFps), find(432, 240, false, 30), find(640, 360, false, 15), find(320, 240, false, 30),
+            find(640, 480, false, 10), find(320, 240, false, 15), find(160, 120, false, 15), find(320, 240, true, 30),
             chooseSize(offered),   // a webcam with none of the usual sizes
         )
         return list.distinctBy { listOf(it.width, it.height, it.type, it.fps) }
@@ -292,9 +319,11 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         private const val TAG = "UvcVideoCapturer"
         private const val ATTACH_WAIT_MS = 4000L
         private const val CLOSE_WAIT_MS = 2000L
+        private const val POWERLINE_50HZ = 1       // UVC power line frequency control: 1 = 50 Hz, 2 = 60 Hz
         private const val MODE_WAIT_MS = 6000L     // the first data of a webcam arrives about 3 s after the start
         private const val MIN_FRAMES = 20L          // within MODE_WAIT_MS: even 5 fps gets there
         private const val SAMPLE_EVERY = 5L
         private const val BLACK_LUMA = 18          // black as the library leaves unfilled memory (video range black is 16)
+        private const val MIN_FILL_PERCENT = 95    // less of the picture height than this = the mode arrives cut off
     }
 }
