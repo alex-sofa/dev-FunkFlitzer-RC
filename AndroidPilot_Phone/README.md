@@ -29,7 +29,8 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 
 | Setting | Effect |
 |---|---|
-| Camera dropdown | Baseline (libwebrtc Camera2, 30 fps, default), low-latency 30 fps, high-speed 120 / 240 fps (sends 60) |
+| Camera dropdown | which camera films the main picture (car stream and track camera): **Regular (back)** (default), **Wide angle (back)**, **Rear (front-side camera)**. A choice the phone does not offer is marked "not on this phone" (e.g. wide angle on a phone with a single back camera). The wide lens is found three ways: as a camera of its own, by zooming out below 1x (Android 11+), or as a lens inside the main camera (Android 9+). If the chosen camera reports an error or delivers no picture within 5 s, the app falls back by itself, finally to the regular camera. With the front-side camera as main picture, "Rear-view camera" adds the back camera. Tested on the Huawei nova 5T (regular 88°, wide 105°, front 93°; the lens-inside route and the fallback were forced for a test); other models are covered by unit tests only. The log line `cameras: ...` (tag `WebRtcStreamer`) lists what a phone offers |
+| Mode dropdown | Baseline (libwebrtc Camera2, 30 fps, default), low-latency 30 fps, high-speed 120 / 240 fps (sends 60). A wide lens without a camera of its own always uses the app's own capture code |
 | Preview | camera preview on the phone screen (off saves GPU and heat) |
 | Spectators | the app joins the relay with `sfu: true`: it sends **one** stream to the relay's media forwarder, which copies it to the driver and to every spectator (VIEW page, split screens); with nobody watching the encoders are off and nothing is sent. An older relay ignores this and the phone works peer to peer as before |
 | Sensors (accel + GPS) | data channel `telemetry` to the browser; GPS fixes also go to the relay for the map of all cars |

@@ -11,7 +11,9 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.StreamConfigurationMap
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -50,6 +52,10 @@ class LowLatencyCamera2Capturer(
     private val cameraId: String,
     /** > 0: use the camera's constrained high-speed mode at about this rate (e.g. 120 or 240). */
     private val highSpeedFps: Int = 0,
+    /** A lens behind the logical camera [cameraId] to film with (Android 9+), see [CameraPick]. Not with high speed. */
+    private val physicalId: String? = null,
+    /** Zoom ratio (Android 11+); below 1 the phone switches to its wider lens. */
+    private val zoomRatio: Float? = null,
 ) : VideoCapturer {
 
     private var appContext: Context? = null
@@ -103,12 +109,14 @@ class LowLatencyCamera2Capturer(
     private fun open(ctx: Context, width: Int, height: Int, fps: Int, started: CountDownLatch) {
         val manager = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val ch = manager.getCameraCharacteristics(cameraId)
-        sensorOrientation = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+        // Sizes and mounting angle are those of the lens that films.
+        val lens = physicalId?.let { manager.getCameraCharacteristics(it) } ?: ch
+        sensorOrientation = lens.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
         frontFacing = ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
         timestampIsRealtime = ch.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
             CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
 
-        val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val map = lens.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?: return fail("no stream configuration map", null, started)
         val size: Size
         val range: Range<Int>
@@ -193,7 +201,7 @@ class LowLatencyCamera2Capturer(
         ch: CameraCharacteristics, d: CameraDevice, s: Surface, range: Range<Int>, started: CountDownLatch,
     ) {
         if (highSpeedFps > 0) return createHighSpeedSession(ch, d, s, range, started)
-        d.createCaptureSession(listOf(s), object : CameraCaptureSession.StateCallback() {
+        val callback = object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(cs: CameraCaptureSession) {
                 session = cs
                 try {
@@ -209,7 +217,15 @@ class LowLatencyCamera2Capturer(
             override fun onConfigureFailed(cs: CameraCaptureSession) {
                 fail("session configuration failed", null, started)
             }
-        }, handler)
+        }
+        try {
+            if (physicalId != null && Build.VERSION.SDK_INT >= 28) {
+                val output = OutputConfiguration(s).apply { setPhysicalCameraId(physicalId) }
+                d.createCaptureSessionByOutputConfigurations(listOf(output), callback, handler)
+            } else d.createCaptureSession(listOf(s), callback, handler)
+        } catch (e: Exception) {
+            fail("session refused: ${e.message}", e, started)
+        }
     }
 
     private fun buildRequest(
@@ -225,6 +241,11 @@ class LowLatencyCamera2Capturer(
         if (af?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true) {
             b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
         }
+        if (zoomRatio != null && Build.VERSION.SDK_INT >= 30) {
+            b.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoomRatio)
+            applied.add("zoom=$zoomRatio")
+        }
+        if (physicalId != null) applied.add("lens=$physicalId")
 
         fun pick(key: CaptureRequest.Key<Int>, available: IntArray?, prefer: IntArray, name: String) {
             val v = prefer.firstOrNull { available?.contains(it) == true } ?: return

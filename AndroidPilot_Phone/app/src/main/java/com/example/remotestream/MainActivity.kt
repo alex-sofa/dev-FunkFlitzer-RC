@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toggle: Button
     private lateinit var previewSwitch: SwitchCompat
     private lateinit var cameraSpinner: Spinner
+    private lateinit var choiceSpinner: Spinner
     private lateinit var controlSwitch: SwitchCompat
     private lateinit var telemetrySwitch: SwitchCompat
     private lateinit var rearSwitch: SwitchCompat
@@ -200,9 +201,25 @@ class MainActivity : AppCompatActivity() {
                 override fun onNothingSelected(p: AdapterView<*>?) {}
             }
         }
+        // Which camera films the main picture. A choice this phone cannot offer is marked; picking it films with the regular one.
+        val lenses = CameraSelector.cameras(this)
+        val choices = CameraChoice.values()
+        choiceSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                choices.map { if (CameraSelector.pick(it, lenses) == null) "${it.label}: not on this phone" else it.label })
+            setSelection(prefs.getInt(PREF_CAMERA_CHOICE, 0).coerceIn(0, choices.size - 1))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                    prefs.edit().putInt(PREF_CAMERA_CHOICE, pos).apply()
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        }
         val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         modeRow.addView(TextView(this).apply { text = "Camera: " })
-        modeRow.addView(cameraSpinner, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        modeRow.addView(choiceSpinner, LinearLayout.LayoutParams(0, WRAP_CONTENT, 2f))
+        modeRow.addView(TextView(this).apply { text = "Mode: " })
+        modeRow.addView(cameraSpinner, LinearLayout.LayoutParams(0, WRAP_CONTENT, 3f))
         root.addView(modeRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         // Remote control of an RC car through a USB serial board (default off; changes the SDP, so not in baseline).
@@ -605,7 +622,8 @@ class MainActivity : AppCompatActivity() {
         s.usbH264 = usbH264Switch.isChecked
         s.setPreviewEnabled(previewSwitch.isChecked)
         s.cameraMode = CameraMode.values()[cameraSpinner.selectedItemPosition]
-        cameraSpinner.isEnabled = false // changing the pipeline needs a restart of the stream
+        s.cameraChoice = CameraChoice.values()[choiceSpinner.selectedItemPosition]
+        cameraSpinner.isEnabled = false; choiceSpinner.isEnabled = false // changing the pipeline needs a restart of the stream
         s.controlEnabled = controlSwitch.isChecked
         s.telemetryEnabled = telemetrySwitch.isChecked
         s.rearCameraEnabled = rearSwitch.isChecked
@@ -650,7 +668,8 @@ class MainActivity : AppCompatActivity() {
             override fun onStopped(reason: String) { runOnUiThread { if (running) { setStatus("Track camera stopped: $reason"); stopStreaming() } } }
         })
         track = t
-        cameraSpinner.isEnabled = false
+        t.choice = CameraChoice.values()[choiceSpinner.selectedItemPosition]
+        cameraSpinner.isEnabled = false; choiceSpinner.isEnabled = false
         controlSwitch.isEnabled = false; telemetrySwitch.isEnabled = false; rearSwitch.isEnabled = false; usbCamSwitch.isEnabled = false; usbH264Switch.isEnabled = false; trackSwitch.isEnabled = false
         room = "track $name"
         running = true
@@ -690,7 +709,7 @@ class MainActivity : AppCompatActivity() {
         telemetry?.stop(); telemetry = null
         stopMonitoring()
         usbTestButton.isEnabled = true
-        cameraSpinner.isEnabled = true
+        cameraSpinner.isEnabled = true; choiceSpinner.isEnabled = true
         controlSwitch.isEnabled = true; telemetrySwitch.isEnabled = true; rearSwitch.isEnabled = true; usbCamSwitch.isEnabled = true; usbH264Switch.isEnabled = true; trackSwitch.isEnabled = true
         streamStats = ""; room = ""
         renderDebug()
@@ -731,6 +750,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_PREVIEW = "preview_enabled"
         private const val PREF_EXPERIMENTAL_OLD = "experimental_camera" // boolean switch of the previous build
         private const val PREF_CAMERA_MODE = "camera_mode"
+        private const val PREF_CAMERA_CHOICE = "camera_choice"
         private const val PREF_CONTROL = "control_enabled"
         private const val PREF_TELEMETRY = "telemetry_enabled"
         private const val PREF_REAR = "rear_camera_enabled"

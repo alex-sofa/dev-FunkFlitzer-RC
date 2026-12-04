@@ -5,6 +5,8 @@ import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.Camera2Enumerator
+import org.webrtc.CapturerObserver
+import org.webrtc.VideoFrame
 import org.webrtc.DataChannel
 import org.webrtc.VideoCapturer
 import java.nio.ByteBuffer
@@ -61,6 +63,14 @@ class WebRtcStreamer(
      * [LowLatencyCamera2Capturer]. Must be set before [start].
      */
     var cameraMode = CameraMode.BASELINE
+
+    /** Which camera films the main picture; the "rear-view" second camera is then the one looking the other way. Set before [start]. */
+    var cameraChoice = CameraChoice.REGULAR
+    private var mainFront = false
+    private var lensText = ""
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var mainWatchdog: Runnable? = null
+    @Volatile private var mainFrames = 0L
 
     /**
      * Remote control: when true the sender creates an unordered, unreliable data channel "control" that carries
@@ -206,12 +216,19 @@ class WebRtcStreamer(
     private fun startCapture() {
         val f = factory ?: return
         val enumerator = Camera2Enumerator(context)
-        val deviceName = enumerator.deviceNames.firstOrNull { enumerator.isBackFacing(it) }
-            ?: enumerator.deviceNames.firstOrNull()
-            ?: run { listener.onState("No camera found"); return }
-
-        capturer = if (cameraMode.experimental) LowLatencyCamera2Capturer(deviceName, cameraMode.highSpeedFps)
-        else enumerator.createCapturer(deviceName, null)
+        val cameras = CameraSelector.cameras(context)
+        Log.i(TAG, "cameras: " + cameras.joinToString { it.summary() })
+        if (cameraChoice != CameraChoice.REGULAR && CameraSelector.pick(cameraChoice, cameras) == null) {
+            listener.onState("This phone offers apps no ${cameraChoice.label} camera: using the regular one")
+        }
+        var attempts = CameraSelector.attempts(cameraChoice, cameras, cameraMode)
+        if (attempts.isEmpty()) {
+            // Android described no camera: take what libwebrtc lists.
+            val name = enumerator.deviceNames.firstOrNull { enumerator.isBackFacing(it) }
+                ?: enumerator.deviceNames.firstOrNull()
+                ?: run { listener.onState("No camera found"); return }
+            attempts = listOf(CameraAttempt(CameraPick(name), cameraMode))
+        }
         surfaceHelper = SurfaceTextureHelper.create("CaptureThread", eglBase.eglBaseContext)
         videoSource = f.createVideoSource(/* isScreencast = */ false)
         if (cameraMode.highSpeedFps > 0) {
@@ -219,9 +236,7 @@ class WebRtcStreamer(
             // The source drops frames before scaling/encoding, and scales 1080p high-speed output down to 720p.
             videoSource!!.adaptOutputFormat(CAPTURE_WIDTH, CAPTURE_HEIGHT, cameraMode.sendFps)
         }
-        capturer!!.initialize(surfaceHelper, context, videoSource!!.capturerObserver)
-        capturer!!.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS)
-        (capturer as? LowLatencyCamera2Capturer)?.lastError()?.let { listener.onState("Camera: $it") }
+        startMainCamera(enumerator, attempts, 0)
 
         videoTrack = f.createVideoTrack(MAIN_TRACK_ID, videoSource).also {
             it.setEnabled(true)
@@ -231,13 +246,61 @@ class WebRtcStreamer(
     }
 
     /**
+     * Films the main picture with attempts[index]. While further attempts exist the start is supervised: a camera that reports an
+     * error or delivers no picture within [CAMERA_WAIT_MS] is replaced by the next one (phones differ in what really works).
+     * The last attempt, and the only one of the regular camera in the baseline mode, runs exactly as before, unsupervised.
+     */
+    private fun startMainCamera(enumerator: Camera2Enumerator, attempts: List<CameraAttempt>, index: Int) {
+        val source = videoSource ?: return
+        val (pick, mode) = attempts[index]
+        // A wide lens without a camera id of its own needs our own camera session; high-speed modes cannot be combined with it.
+        val cap = if (pick.needsOwnSession) LowLatencyCamera2Capturer(pick.id, 0, pick.physicalId, pick.zoomRatio)
+        else if (mode.experimental) LowLatencyCamera2Capturer(pick.id, mode.highSpeedFps)
+        else enumerator.createCapturer(pick.id, null)
+        capturer = cap
+        mainFront = enumerator.isFrontFacing(pick.id)
+        lensText = "${cameraChoice.name.lowercase()}: ${pick.describe()}"
+        Log.i(TAG, "main camera $lensText, mode ${mode.name}")
+
+        val supervised = index < attempts.lastIndex
+        mainFrames = 0
+        val observer = if (!supervised) source.capturerObserver else object : CapturerObserver {
+            override fun onCapturerStarted(success: Boolean) = source.capturerObserver.onCapturerStarted(success)
+            override fun onCapturerStopped() = source.capturerObserver.onCapturerStopped()
+            override fun onFrameCaptured(frame: VideoFrame) { mainFrames++; source.capturerObserver.onFrameCaptured(frame) }
+        }
+        val thrown = try {
+            cap.initialize(surfaceHelper, context, observer)
+            cap.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS)
+            null
+        } catch (e: Exception) {
+            if (!supervised) throw e
+            e.message ?: e.javaClass.simpleName
+        }
+        val failure = thrown ?: (cap as? LowLatencyCamera2Capturer)?.lastError()
+        if (!supervised) { if (failure != null) listener.onState("Camera: $failure"); return }
+
+        fun next(reason: String) {
+            Log.w(TAG, "${pick.describe()} did not work ($reason), trying ${attempts[index + 1].pick.describe()}")
+            listener.onState("${pick.describe()} did not work ($reason), trying ${attempts[index + 1].pick.describe()}")
+            try { cap.stopCapture() } catch (e: InterruptedException) { Log.w(TAG, "stopCapture interrupted", e) }
+            cap.dispose()
+            startMainCamera(enumerator, attempts, index + 1)
+        }
+        if (failure != null) return next(failure)
+        val check = Runnable { if (capturer === cap && mainFrames == 0L) next("no picture") }
+        mainWatchdog = check
+        mainHandler.postDelayed(check, CAMERA_WAIT_MS)
+    }
+
+    /**
      * Second camera as a small low-rate track: the phone's front camera, or the USB webcam. Both are VideoCapturers, the rest of
      * the path is the same. A failure only affects this track.
      */
     private fun startRearCamera(f: PeerConnectionFactory, enumerator: Camera2Enumerator) {
         val usb = usbWebcamEnabled
-        val name = if (usb) "usb" else enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
-        if (name == null) { rearState = "no front camera"; return }
+        val name = if (usb) "usb" else enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) != mainFront }
+        if (name == null) { rearState = "no second camera"; return }
         val w = if (usb) USB_WIDTH else REAR_WIDTH
         val h = if (usb) USB_HEIGHT else REAR_HEIGHT
         try {
@@ -610,6 +673,7 @@ class WebRtcStreamer(
         val lowLatency = capturer as? LowLatencyCamera2Capturer
         if (lowLatency != null) sb.append(lowLatency.statusLine()).append('\n')
         else sb.append("cam   baseline (libwebrtc Camera2)\n")
+        sb.append("lens  $lensText\n")
         if (controlEnabled) sb.append("ctl   data channel ${controlChannel?.state() ?: "-"}\n")
         if (telemetryEnabled) sb.append("tele  data channel ${telemetryChannel?.state() ?: "-"}\n")
         if (secondEnabled) {
@@ -651,6 +715,7 @@ class WebRtcStreamer(
 
     fun stop() {
         statsRunning = false
+        mainWatchdog?.let { mainHandler.removeCallbacks(it) }; mainWatchdog = null
         try { capturer?.stopCapture() } catch (e: InterruptedException) { Log.w(TAG, "stopCapture interrupted", e) }
         capturer?.dispose(); capturer = null
         videoTrack?.removeSink(previewView); videoTrack?.dispose(); videoTrack = null
@@ -692,6 +757,7 @@ class WebRtcStreamer(
         // This camera does 30 fps max in normal capture mode. Asking for exactly 30 selects the fixed
         // [30,30] AE range instead of the variable [14,30] one, which lengthens exposure in dim light.
         const val CAPTURE_FPS = 30
+        private const val CAMERA_WAIT_MS = 5000L   // a camera other than the regular one must deliver a picture by then
         const val MAX_BITRATE_BPS = 4_000_000
         const val START_BITRATE_BPS = 2_500_000
         const val MIN_BITRATE_BPS = 1_000_000

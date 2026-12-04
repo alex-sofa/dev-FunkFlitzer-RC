@@ -7,9 +7,11 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.OutputConfiguration
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -58,6 +60,9 @@ class TrackStreamer(private val context: Context, private val listener: Listener
     @Volatile private var size = Size(1280, 720)
     private var sentFrames = 0L
 
+    /** Which camera films; set before [start]. */
+    var choice = CameraChoice.REGULAR
+
     /** Start filming and streaming to [trackUrl] (ws:// or wss:// URL with `track=<name>`). */
     @SuppressLint("MissingPermission")   // the caller checks the CAMERA permission before it starts
     fun start(trackUrl: String, targetWidth: Int = 1280, targetHeight: Int = 720, fps: Int = 30, bitrate: Int = 2_000_000) {
@@ -68,10 +73,12 @@ class TrackStreamer(private val context: Context, private val listener: Listener
         handler = h
         try {
             val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val id = manager.cameraIdList.firstOrNull {
-                manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
-            } ?: manager.cameraIdList.first()
-            val map = manager.getCameraCharacteristics(id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
+            val cameras = CameraSelector.cameras(context)
+            val pick = CameraSelector.pick(choice, cameras) ?: CameraSelector.pick(CameraChoice.REGULAR, cameras)
+            val id = pick?.id ?: manager.cameraIdList.first()
+            val physical = pick?.physicalId
+            val zoom = pick?.zoomRatio
+            val map = manager.getCameraCharacteristics(physical ?: id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
             size = pickSize(map.getOutputSizes(MediaCodec::class.java), targetWidth, targetHeight)
 
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
@@ -89,33 +96,64 @@ class TrackStreamer(private val context: Context, private val listener: Listener
             encoder = enc
 
             connect(trackUrl, fps)
-            val surface = inputSurface!!
             drain = Thread({ drainLoop(enc) }, "track-encoder-drain").also { it.start() }
 
+            val regular = CameraSelector.pick(CameraChoice.REGULAR, cameras)
+            openCamera(manager, id, physical, zoom, regular?.id?.takeIf { pick != regular }, fps, h)
+        } catch (e: Exception) {
+            fail("start failed: ${e.message}")
+        }
+    }
+
+    /** Opens camera [id] into the encoder. If it does not work and [fallbackId] is given, the regular camera takes over. */
+    @SuppressLint("MissingPermission")
+    private fun openCamera(manager: CameraManager, id: String, physical: String?, zoom: Float?, fallbackId: String?, fps: Int, h: Handler) {
+        val surface = inputSurface ?: return
+        var replaced = false
+        fun giveUp(reason: String) {
+            if (replaced || !running.get()) return
+            if (fallbackId == null) return fail(reason)
+            replaced = true
+            Log.w("TrackStreamer", "camera $id did not work ($reason), using camera $fallbackId")
+            try { camera?.close() } catch (e: Exception) { Log.w("TrackStreamer", "close", e) }
+            camera = null; session = null
+            openCamera(manager, fallbackId, null, null, null, fps, h)
+        }
+        try {
             manager.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
                     camera = device
                     try {
-                        @Suppress("DEPRECATION")
-                        device.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
+                        val callback = object : CameraCaptureSession.StateCallback() {
                             override fun onConfigured(s: CameraCaptureSession) {
-                                session = s
-                                val req = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-                                    addTarget(surface)
-                                    set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(fps, fps))
-                                }
-                                s.setRepeatingRequest(req.build(), null, h)
-                                listener.onState("Track camera filming ${size.width}x${size.height} at $fps fps")
+                                try {
+                                    session = s
+                                    val req = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                                        addTarget(surface)
+                                        set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(fps, fps))
+                                        if (zoom != null && Build.VERSION.SDK_INT >= 30) set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom)
+                                    }
+                                    s.setRepeatingRequest(req.build(), null, h)
+                                    listener.onState("Track camera filming ${size.width}x${size.height} at $fps fps")
+                                } catch (e: Exception) { giveUp("camera: ${e.message}") }
                             }
-                            override fun onConfigureFailed(s: CameraCaptureSession) = fail("camera session failed")
-                        }, h)
-                    } catch (e: Exception) { fail("camera: ${e.message}") }
+                            override fun onConfigureFailed(s: CameraCaptureSession) = giveUp("camera session failed")
+                        }
+                        if (physical != null && Build.VERSION.SDK_INT >= 28) {
+                            val output = OutputConfiguration(surface).apply { setPhysicalCameraId(physical) }
+                            @Suppress("DEPRECATION")
+                            device.createCaptureSessionByOutputConfigurations(listOf(output), callback, h)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            device.createCaptureSession(listOf(surface), callback, h)
+                        }
+                    } catch (e: Exception) { giveUp("camera: ${e.message}") }
                 }
-                override fun onDisconnected(device: CameraDevice) = fail("camera disconnected")
-                override fun onError(device: CameraDevice, error: Int) = fail("camera error $error")
+                override fun onDisconnected(device: CameraDevice) = giveUp("camera disconnected")
+                override fun onError(device: CameraDevice, error: Int) = giveUp("camera error $error")
             }, h)
         } catch (e: Exception) {
-            fail("start failed: ${e.message}")
+            giveUp("camera: ${e.message}")
         }
     }
 
