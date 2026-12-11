@@ -529,6 +529,8 @@ class WebRtcStreamer(
         // The rear-view track is tiny: cap its rate and bitrate so it never takes room from the main picture.
         senders.firstOrNull { it.track()?.id() == REAR_TRACK_ID }?.let { rear ->
             val rp = rear.parameters
+            // The webcam picture keeps its full size (otherwise libwebrtc steps 720p down to 540p on its own); the rate may drop.
+            if (usbWebcamEnabled) rp.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
             rp.encodings.forEach { enc -> enc.maxBitrateBps = secondMaxBitrate; enc.maxFramerate = secondFps; enc.active = watchers != 0 }
             rear.setParameters(rp)
         }
@@ -667,49 +669,59 @@ class WebRtcStreamer(
             } else usbEncStall = 0
         }
 
-        val sb = StringBuilder()
-        sb.append("peer $peerState   ice $iceState\n")
-        if (watchers >= 0) sb.append(if (watchers == 0) "view  relay forwarder, nobody watching: not sending\n" else "view  relay forwarder, $watchers watching (one stream from this phone)\n")
+        // Text for the statistics tab: "## Title" starts a section, "key|value" is a row, a line "@@" starts the right-hand column.
+        val rearCodec = str(byId(str(rearOut, "codecId")), "mimeType")?.removePrefix("video/") ?: "?"
         val lowLatency = capturer as? LowLatencyCamera2Capturer
-        if (lowLatency != null) sb.append(lowLatency.statusLine()).append('\n')
-        else sb.append("cam   baseline (libwebrtc Camera2)\n")
-        sb.append("lens  $lensText\n")
-        if (controlEnabled) sb.append("ctl   data channel ${controlChannel?.state() ?: "-"}\n")
-        if (telemetryEnabled) sb.append("tele  data channel ${telemetryChannel?.state() ?: "-"}\n")
+        val sb = StringBuilder()
+        sb.append("## Connection\n")
+        sb.append("peer|$peerState, ice $iceState\n")
+        sb.append("path|%s/%s %s -> %s/%s\n".format(
+            str(local, "candidateType") ?: "?", str(local, "protocol") ?: "?",
+            str(local, "networkType") ?: "",
+            str(remote, "candidateType") ?: "?", str(remote, "protocol") ?: "?"))
+        if (watchers >= 0) sb.append("viewers|" + (if (watchers == 0) "nobody watching, nothing is sent\n" else "$watchers watching, one stream from this phone via the relay\n"))
+        sb.append("network|RTT %.0f ms, jitter %.1f ms, loss %.1f%%, resend %.1f%%\n".format(rttMs, jitterMs, lostPct, retransPct))
+        sb.append("feedback|nack %.0f, pli %.0f, fir %.0f, key frames %.0f\n".format(
+            num(out, "nackCount") ?: 0.0, num(out, "pliCount") ?: 0.0,
+            num(out, "firCount") ?: 0.0, num(out, "keyFramesEncoded") ?: 0.0))
+        sb.append("\n## Main camera\n")
+        sb.append("lens|$lensText\n")
+        if (lowLatency != null) sb.append("capture|" + lowLatency.statusLine().replace(Regex("^cam\\s+"), "").replace(Regex("\n\\s+"), "\n|") + "\n")
+        else sb.append("capture|baseline (libwebrtc Camera2)\n")
+        sb.append("encoder|%s, %s%s\n".format(
+            codec, str(out, "encoderImplementation") ?: "?",
+            if (out?.members?.get("powerEfficientEncoder") == true) " (hardware, power efficient)" else ""))
+        sb.append("picture|%.0fx%.0f sent (camera %.0fx%.0f, asked %dx%d at %d fps)\n".format(
+            num(out, "frameWidth") ?: 0.0, num(out, "frameHeight") ?: 0.0,
+            num(src, "width") ?: 0.0, num(src, "height") ?: 0.0,
+            CAPTURE_WIDTH, CAPTURE_HEIGHT, cameraMode.sendFps))
+        sb.append("frames/s|camera %.0f (%.0f), encoded %.0f, sent %.0f\n".format(
+            capFps, num(src, "framesPerSecond") ?: 0.0, encFps, num(out, "framesPerSecond") ?: 0.0))
+        sb.append("bitrate|%.0f kbps (target %.0f, available %.0f)\n".format(
+            kbps, (num(out, "targetBitrate") ?: 0.0) / 1000.0,
+            (num(pair, "availableOutgoingBitrate") ?: 0.0) / 1000.0))
+        sb.append("timing|encode %.1f ms per frame, send delay %.1f ms\n".format(encMs, sendDelayMs))
+        sb.append("limited by|%s (resolution changes %.0f)\n".format(
+            str(out, "qualityLimitationReason")?.ifEmpty { "none" } ?: "none",
+            num(out, "qualityLimitationResolutionChanges") ?: 0.0))
+        sb.append("@@\n")
         if (secondEnabled) {
             val rb = num(rearOut, "bytesSent") ?: 0.0
             val rKbps = if (dt > 0 && prevRearBytes > 0) (rb - prevRearBytes) * 8.0 / 1000.0 / dt else 0.0
             prevRearBytes = rb
-            sb.append("%s  %s  %.0fx%.0f  %.1f fps sent  %.0f kbps  %s\n".format(
-                if (usbWebcamEnabled) "usbcam" else "rear  ", rearState, num(rearOut, "frameWidth") ?: 0.0, num(rearOut, "frameHeight") ?: 0.0,
-                num(rearOut, "framesPerSecond") ?: 0.0, rKbps,
-                str(rearOut, "encoderImplementation") ?: ""))
+            sb.append(if (usbWebcamEnabled) "## USB webcam (second stream)\n" else "## Rear-view camera\n")
+            sb.append("state|$rearState\n")
+            if (usbWebcamEnabled) sb.append((rearCapturer as? UvcVideoCapturer)?.modeRows() ?: "usb mode|-\n")
+            sb.append("sent|%.0fx%.0f, %.1f fps, %.0f kbps\n".format(
+                num(rearOut, "frameWidth") ?: 0.0, num(rearOut, "frameHeight") ?: 0.0, num(rearOut, "framesPerSecond") ?: 0.0, rKbps))
+            sb.append("encoder|%s, %s\n\n".format(rearCodec, str(rearOut, "encoderImplementation") ?: "?"))
         }
-        sb.append("codec %s   enc %s%s\n".format(
-            codec, str(out, "encoderImplementation") ?: "?",
-            if (out?.members?.get("powerEfficientEncoder") == true) " (HW, power-eff.)" else ""))
-        sb.append("res   %.0fx%.0f   (camera %.0fx%.0f, asked %dx%d@%d)\n".format(
-            num(out, "frameWidth") ?: 0.0, num(out, "frameHeight") ?: 0.0,
-            num(src, "width") ?: 0.0, num(src, "height") ?: 0.0,
-            CAPTURE_WIDTH, CAPTURE_HEIGHT, cameraMode.sendFps))
-        sb.append("fps   camera %.0f (%.0f) | encoded %.0f | sent %.0f\n".format(
-            capFps, num(src, "framesPerSecond") ?: 0.0, encFps, num(out, "framesPerSecond") ?: 0.0))
-        sb.append("rate  %.0f kbps   target %.0f   avail %.0f\n".format(
-            kbps, (num(out, "targetBitrate") ?: 0.0) / 1000.0,
-            (num(pair, "availableOutgoingBitrate") ?: 0.0) / 1000.0))
-        sb.append("enc   %.1f ms/frame   send delay %.1f ms\n".format(encMs, sendDelayMs))
-        sb.append("limit %s   (res changes %.0f)\n".format(
-            str(out, "qualityLimitationReason")?.ifEmpty { "none" } ?: "none",
-            num(out, "qualityLimitationResolutionChanges") ?: 0.0))
-        sb.append("net   RTT %.0f ms   jitter %.1f ms   loss %.1f%%   resend %.1f%%\n".format(
-            rttMs, jitterMs, lostPct, retransPct))
-        sb.append("path  %s/%s %s -> %s/%s\n".format(
-            str(local, "candidateType") ?: "?", str(local, "protocol") ?: "?",
-            str(local, "networkType") ?: "",
-            str(remote, "candidateType") ?: "?", str(remote, "protocol") ?: "?"))
-        sb.append("fb    nack %.0f   pli %.0f   fir %.0f   keyframes %.0f".format(
-            num(out, "nackCount") ?: 0.0, num(out, "pliCount") ?: 0.0,
-            num(out, "firCount") ?: 0.0, num(out, "keyFramesEncoded") ?: 0.0))
+        if (controlEnabled || telemetryEnabled) {
+            sb.append("## Data channels\n")
+            if (controlEnabled) sb.append("control|${controlChannel?.state() ?: "-"}\n")
+            if (telemetryEnabled) sb.append("sensors|${telemetryChannel?.state() ?: "-"}\n")
+            sb.append("\n")
+        }
         listener.onStats(sb.toString())
     }
 
@@ -771,10 +783,12 @@ class WebRtcStreamer(
         const val REAR_MAX_BITRATE_BPS = 300_000
         // USB webcam as the second stream. Measured on the nova 5T with a Logitech C270 (raw modes): complete pictures at
         // 640x480 20 / 10 fps, 640x360 15, 432x240 30, 320x240 30; cut off at 640x360 20 / 30, 640x480 15, 864x480 15.
-        const val USB_WIDTH = 640
-        const val USB_HEIGHT = 480
-        const val USB_FPS = 20
-        const val USB_MAX_BITRATE_BPS = 1_200_000   // H.264 on the hardware encoder or VP8, see usbH264; adds to the car's Wi-Fi uplink
+        // With the saki-based library MJPEG is complete up to 1280x960 on the nova 5T, so 720p is asked first; the capturer
+        // falls back to 640x480 and smaller if the webcam or the link refuses it.
+        const val USB_WIDTH = 1280
+        const val USB_HEIGHT = 720
+        const val USB_FPS = 30
+        const val USB_MAX_BITRATE_BPS = 2_500_000  // H.264 on the hardware encoder or VP8, see usbH264; adds to the car's Wi-Fi uplink
         const val USB_STALL_TICKS = 8             // seconds with camera frames but no encoded frame before the VP8 fallback
     }
 }

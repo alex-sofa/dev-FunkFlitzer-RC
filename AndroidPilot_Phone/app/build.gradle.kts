@@ -49,8 +49,11 @@ dependencies {
     // USB-OTG serial to the RC controller board (FTDI, CP210x, CH340, PL2303, CDC/ACM). LGPL 2.1.
     implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
 
-    // USB webcams (UVC) on the OTG port as the second video stream. Apache 2.0, Maven Central; brings its own native libs (libusb, libuvc).
-    implementation("com.herohan:UVCAndroid:1.0.13")
+    // USB webcams (UVC) on the OTG port as the second video stream: saki4510t UVCCamera as built by AndroidUSBCamera 3.2.7 (Apache 2.0, from JitPack;
+    // the AAR files are kept in app/libs, with their native libs libusb, libuvc, libjpeg-turbo). See the README, section "USB webcam".
+    implementation(files("libs/libuvc-3.2.7.aar"))
+    implementation(files("libs/libuvccommon-3.2.7.aar"))
+    implementation("com.elvishew:xlog:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
 }

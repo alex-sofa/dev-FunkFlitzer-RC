@@ -7,10 +7,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import android.view.Surface
-import com.serenegiant.usb.Size
 import com.serenegiant.usb.USBMonitor
 import com.serenegiant.usb.UVCCamera
-import com.serenegiant.usb.UVCParam
 import org.webrtc.CapturerObserver
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoCapturer
@@ -20,13 +18,13 @@ import java.util.concurrent.TimeUnit
 
 /**
  * A USB webcam (UVC class, plugged into the phone's USB-OTG port, usually through a hub together with the controller board)
- * as a libwebrtc [VideoCapturer]. Android's Camera2 does not see such cameras on most phones, so the UVC library (UVCAndroid)
- * talks to the webcam directly: it draws the pictures into the SurfaceTexture of the [SurfaceTextureHelper], and from there
- * the frames take the same road as those of a built-in camera.
+ * as a libwebrtc [VideoCapturer]. Android's Camera2 does not see such cameras on most phones, so a UVC library talks to the
+ * webcam directly: it draws the pictures into the SurfaceTexture of the [SurfaceTextureHelper], and from there the frames
+ * take the same road as those of a built-in camera.
  *
- * Only the low-level classes of the library are used (USBMonitor, UVCCamera). Its comfortable CameraHelper puts a GL renderer of
- * its own between the camera and the app; on the Huawei nova 5T that renderer never consumed a picture, so the library's preview
- * thread stalled after the first frame and nothing reached the app (no error anywhere).
+ * The library is the saki4510t UVCCamera as built by AndroidUSBCamera 3.2.7 (AAR files in app/libs). It was chosen over UVCAndroid
+ * because on the Huawei nova 5T it delivers MJPEG pictures complete up to 1280x960, which UVCAndroid does not (see the README).
+ * Only its low-level classes are used (USBMonitor, UVCCamera).
  *
  * [onState] gets short texts for the debug overlay; those starting with "error", "disconnected" or "no usb webcam" mean that
  * there is no picture to expect (the caller then leaves the track out of the offer).
@@ -54,6 +52,12 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
     @Volatile private var truncated = 0      // sampled pictures of the running attempt that arrived cut off
     @Volatile private var sampled = 0
     @Volatile private var lastFill = 100     // percent of the picture height that arrived in the last sample
+    @Volatile private var activeMode = "-"      // the mode being tried or running, for the statistics page
+    @Volatile private var exposureText = "not set"
+    @Volatile private var deliveredFps = 0.0    // pictures per second that really arrive from the webcam
+    private var fpsWindowStart = 0L
+    private var fpsWindowFrames = 0L
+    private var exposureTried = false   // library thread: the exposure request is sent once per start
     private var generation = 0             // library thread: a new value cancels the pending attempts
 
     override fun initialize(surfaceTextureHelper: SurfaceTextureHelper, applicationContext: Context, capturerObserver: CapturerObserver) {
@@ -62,10 +66,18 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         observer = capturerObserver
     }
 
+    /** Rows for the statistics page ("label|value"): format and size, measured rate, exposure setting, pictures that arrived cut off. */
+    fun modeRows(): String =
+        if (activeMode == "-") "usb mode|-\n" else
+            "usb mode|$activeMode\n" +
+            "usb rate|%.1f fps arrive from the webcam\n".format(deliveredFps) +
+            "exposure|auto priority $exposureText\n" +
+            "cut off|%d of %d checked pictures\n".format(truncated, sampled)
     override fun startCapture(width: Int, height: Int, framerate: Int) {
         wantW = width; wantH = height; wantFps = framerate
         stopped = false
         requested = null
+        exposureTried = false
         onState("starting")
         val t = HandlerThread("uvc-webcam").also { it.start() }
         thread = t
@@ -78,7 +90,7 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         val ctx = context ?: return
         if (stopped) return
         try {
-            val m = USBMonitor(ctx, listener, h)
+            val m = USBMonitor(ctx, listener)
             monitor = m
             m.register()    // reports devices that are already plugged in with onAttach
         } catch (e: Exception) {
@@ -89,6 +101,7 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         h.postDelayed({ if (!stopped && requested == null) onState("no usb webcam") }, ATTACH_WAIT_MS)
     }
 
+    // The library calls these on a thread of its own: everything is handed over to the library thread.
     private val listener = object : USBMonitor.OnDeviceConnectListener {
         override fun onAttach(device: UsbDevice) {
             // The monitor reports every USB device (the controller board too): only take cameras, one at a time.
@@ -96,28 +109,31 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
             requested = device.deviceName
             Log.i(TAG, "usb webcam %04x:%04x attached".format(device.vendorId, device.productId))
             onState("opening")
-            monitor?.requestPermission(device)    // asks the user when needed, then calls onDeviceOpen
+            monitor?.requestPermission(device)    // asks the user when needed, then calls onConnect
         }
 
-        override fun onDeviceOpen(device: UsbDevice, ctrlBlock: USBMonitor.UsbControlBlock, createNew: Boolean) {
-            if (stopped || device.deviceName != requested || surface != null) return
-            try {
-                open(ctrlBlock)
-            } catch (e: Exception) {
-                Log.e(TAG, "usb webcam could not be started", e)
-                closeCamera()
-                onState("error: ${e.message}")
+        override fun onConnect(device: UsbDevice, ctrlBlock: USBMonitor.UsbControlBlock, createNew: Boolean) {
+            if (stopped || device.deviceName != requested) return
+            handler?.post {
+                if (stopped || surface != null) return@post
+                try {
+                    open(ctrlBlock)
+                } catch (e: Exception) {
+                    Log.e(TAG, "usb webcam could not be started", e)
+                    closeCamera()
+                    onState("error: ${e.message}")
+                }
             }
         }
 
-        override fun onDeviceClose(device: UsbDevice, ctrlBlock: USBMonitor.UsbControlBlock) {
+        override fun onDisconnect(device: UsbDevice, ctrlBlock: USBMonitor.UsbControlBlock) {
             // Not a reason to close: the library reports this for every camera object that is destroyed (an attempt that is given up).
         }
 
         override fun onDetach(device: UsbDevice) {
             if (stopped || device.deviceName != requested) return
-            closeCamera()
             requested = null          // plugging it in again starts it again (onAttach)
+            handler?.post { closeCamera() }
             onState("disconnected")
         }
 
@@ -128,28 +144,23 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         }
     }
 
-    /** One way to run the webcam: a picture size / format and whether the library's bandwidth fix is on. */
-    private data class Attempt(val size: Size, val quirks: Int)
+    /** One way to run the webcam: a picture size, a frame rate and the format (compressed MJPEG or raw YUYV). */
+    private data class Attempt(val width: Int, val height: Int, val fps: Int, val mjpeg: Boolean)
 
     private fun open(ctrlBlock: USBMonitor.UsbControlBlock) {
         val help = helper ?: return
         val obs = observer ?: return
-        // First look at what the webcam offers.
-        val probe = UVCCamera(UVCParam())
-        camera = probe
-        val result = probe.open(ctrlBlock)
-        check(result == 0) { "open failed ($result)" }
-        val offered = probe.supportedSizeList.orEmpty()
-        Log.i(TAG, "usb webcam offers: " + offered.joinToString { "${it.width}x${it.height}@${bestFps(it)} type ${it.type}" })
-        probe.destroy(); camera = null
-        val sizes = candidates(offered)
-        check(sizes.isNotEmpty()) { "webcam offers no picture size" }
-        val attempts = listOf(UVCCamera.UVC_QUIRK_FIX_BANDWIDTH, 0).flatMap { q -> sizes.map { Attempt(it, q) } }
+        val attempts = candidates()
         val s = Surface(help.surfaceTexture)
         surface = s
-        help.setTextureSize(sizes[0].width, sizes[0].height)
+        help.setTextureSize(attempts[0].width, attempts[0].height)
         help.startListening { frame ->
             if (frames++ == 0L) Log.i(TAG, "usb webcam: first frame ${frame.buffer.width}x${frame.buffer.height}")
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - fpsWindowStart >= 1000) {
+                if (fpsWindowStart > 0) deliveredFps = (frames - fpsWindowFrames) * 1000.0 / (now - fpsWindowStart)
+                fpsWindowStart = now; fpsWindowFrames = frames
+            }
             if (frames % SAMPLE_EVERY == 0L) sample(frame)
             obs.onFrameCaptured(frame)
         }
@@ -189,18 +200,19 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         val gen = generation
         if (i >= attempts.size) { onState("error: the webcam delivers no pictures in any mode (cable / power?)"); return }
         val a = attempts[i]
-        val name = describe(a.size) + if (a.quirks != 0) " (bandwidth fix)" else ""
+        val name = describe(a)
+        activeMode = "$name asked"
         onState("trying $name")
         val before = frames
         truncated = 0; sampled = 0
         val cam: UVCCamera
         try {
-            cam = UVCCamera(UVCParam().also { it.quirks = a.quirks })
+            if (!exposureTried) { exposureTried = true; exposurePriorityOff(ctrlBlock) }
+            cam = UVCCamera()
             camera = cam
-            val result = cam.open(ctrlBlock)
-            check(result == 0) { "open failed ($result)" }
-            cam.setPreviewSize(a.size)
-            helper?.setTextureSize(a.size.width, a.size.height)
+            cam.open(ctrlBlock)
+            cam.setPreviewSize(a.width, a.height, a.fps, a.fps, if (a.mjpeg) UVCCamera.FRAME_FORMAT_MJPEG else UVCCamera.FRAME_FORMAT_YUYV, UVCCamera.DEFAULT_BANDWIDTH)
+            helper?.setTextureSize(a.width, a.height)
             cam.setPreviewDisplay(surface)
             cam.startPreview()
             tune(cam)
@@ -208,7 +220,7 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         } catch (e: Exception) {
             Log.w(TAG, "usb webcam: $name refused: ${e.message}")
             destroyCamera()
-            tryAttempt(ctrlBlock, attempts, i + 1)
+            handler?.postDelayed({ if (gen == generation) tryAttempt(ctrlBlock, attempts, i + 1) }, 300)
             return
         }
         handler?.postDelayed({
@@ -221,54 +233,60 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
             handler?.postDelayed({ if (gen == generation) tryAttempt(ctrlBlock, attempts, i + 1) }, 500)
         }, MODE_WAIT_MS)
     }
+
     /**
      * Webcam settings for a driving picture. "Auto exposure priority" lets a webcam lower its frame rate in dim light (a C270
-     * halves it): off, so the rate stays and the picture gets darker instead. Mains flicker filter for 50 Hz. A webcam without
-     * these controls simply keeps its defaults.
+     * halves it): off, so the rate stays and the picture gets darker instead. The library has no call for it, so it is sent as a
+     * plain UVC control request on a connection of its own. Android only lets a connection send a request to an interface it has
+     * claimed, and the library claims that interface while it runs: so this must happen before the library opens the camera.
+     * The webcam keeps the setting. A webcam without the control simply keeps its default.
      */
-    private fun tune(cam: UVCCamera) {
+    private fun exposurePriorityOff(ctrlBlock: USBMonitor.UsbControlBlock) {
+        Log.i(TAG, "usb webcam: setting the exposure priority")
+        var conn: android.hardware.usb.UsbDeviceConnection? = null
+        var claimed: android.hardware.usb.UsbInterface? = null
         try {
-            val c = cam.control ?: return
-            c.updateAutoExposurePriorityLimit()
-            val before = c.autoExposurePriority
-            c.autoExposurePriority = 0
-            c.updatePowerlineFrequencyLimit()
-            c.powerlineFrequency = POWERLINE_50HZ
-            Log.i(TAG, "usb webcam: exposure priority $before -> ${c.autoExposurePriority}, power line ${c.powerlineFrequency}")
+            val usb = context?.getSystemService(Context.USB_SERVICE) as? android.hardware.usb.UsbManager ?: run { Log.w(TAG, "usb webcam: no USB service"); return }
+            val device = ctrlBlock.device
+            conn = usb.openDevice(device) ?: run { Log.w(TAG, "usb webcam: no connection for the exposure setting"); return }
+            val terminal = UvcDescriptors.findCameraTerminal(conn.rawDescriptors) ?: run { Log.w(TAG, "usb webcam: no camera terminal found"); return }
+            val intf = (0 until device.interfaceCount).map { device.getInterface(it) }.firstOrNull { it.id == terminal.controlInterface }
+                ?: run { Log.w(TAG, "usb webcam: control interface ${terminal.controlInterface} not found"); return }
+            if (!conn.claimInterface(intf, true)) { Log.w(TAG, "usb webcam: control interface busy"); return }
+            claimed = intf
+            val value = UvcDescriptors.value(UvcDescriptors.CT_AE_PRIORITY_CONTROL)
+            val index = UvcDescriptors.index(terminal)
+            val buf = ByteArray(1)
+            val read = conn.controlTransfer(UvcDescriptors.REQUEST_TYPE_GET, UvcDescriptors.GET_CUR, value, index, buf, 1, CONTROL_TIMEOUT_MS)
+            val before = if (read == 1) buf[0].toInt() else -1
+            val sent = conn.controlTransfer(UvcDescriptors.REQUEST_TYPE_SET, UvcDescriptors.SET_CUR, value, index, byteArrayOf(0), 1, CONTROL_TIMEOUT_MS)
+            Log.i(TAG, "usb webcam: exposure priority $before -> 0 (request result $sent)")
+            exposureText = if (sent >= 0) "off (was ${if (before == 1) "on" else if (before == 0) "off" else "?"})" else "unchanged (request refused)"
         } catch (e: Exception) {
-            Log.w(TAG, "usb webcam: settings not applied: ${e.message}")
+            Log.w(TAG, "usb webcam: exposure priority not applied: ${e.message}")
+        } finally {
+            try { claimed?.let { conn?.releaseInterface(it) }; conn?.close() } catch (e: Exception) { Log.w(TAG, "usb webcam: closing the control connection", e) }
         }
     }
 
-    private fun describe(s: Size) = "${s.width}x${s.height} ${if (s.type == UVCCamera.UVC_VS_FRAME_MJPEG) "MJPEG" else "YUYV"} ${s.fps} fps"
+    private fun tune(cam: UVCCamera) {
+        try { cam.setPowerlineFrequency(POWERLINE_50HZ) } catch (e: Exception) { Log.w(TAG, "usb webcam: power line setting not applied: ${e.message}") }   // mains flicker filter for 50 Hz
+    }
+    private fun describe(a: Attempt) = "${a.width}x${a.height} ${if (a.mjpeg) "MJPEG" else "YUYV"} ${a.fps} fps"
 
     /**
-     * Modes to try, best first. Raw YUYV before compressed MJPEG: on the Huawei nova 5T with a Logitech C270 the MJPEG modes
-     * delivered no picture at all, raw ones work (with the exposure priority switched off, see [tune]: 640x480 at 20 fps). Modes
-     * the USB link cannot carry are refused or arrive cut off, hence the steps down.
+     * Modes to try, best first. Compressed MJPEG at the wanted size comes first (complete pictures with this library on the Huawei
+     * nova 5T), then raw YUYV, then smaller sizes. A mode the webcam does not have is refused at once and the next one is taken.
      */
-    private fun candidates(offered: List<Size>): List<Size> {
-        val mjpeg = UVCCamera.UVC_VS_FRAME_MJPEG
-        fun find(w: Int, h: Int, compressed: Boolean, fps: Int): Size? {
-            val src = offered.firstOrNull { it.width == w && it.height == h && (it.type == mjpeg) == compressed } ?: return null
-            return src.clone().also { it.fps = UsbWebcamMode.fpsFor(src.fpsList.orEmpty(), fps, src.fps) }
-        }
-        val list = listOfNotNull(
-            find(wantW, wantH, false, wantFps), find(432, 240, false, 30), find(640, 360, false, 15), find(320, 240, false, 30),
-            find(640, 480, false, 10), find(320, 240, false, 15), find(160, 120, false, 15), find(320, 240, true, 30),
-            chooseSize(offered),   // a webcam with none of the usual sizes
+    private fun candidates(): List<Attempt> {
+        val list = listOf(
+            Attempt(wantW, wantH, wantFps, true), Attempt(wantW, wantH, wantFps, false),
+            Attempt(640, 480, 20, true), Attempt(640, 480, 10, false),
+            Attempt(320, 240, 30, true), Attempt(320, 240, 30, false),
+            Attempt(160, 120, 15, true),
         )
-        return list.distinctBy { listOf(it.width, it.height, it.type, it.fps) }
+        return list.distinct()
     }
-    /** The webcam mode closest to what was asked for, as the library's own Size (with a fitting frame rate). */
-    private fun chooseSize(sizes: List<Size>): Size? {
-        val modes = sizes.map { UsbWebcamMode.Mode(it.width, it.height, bestFps(it), it.type == UVCCamera.UVC_VS_FRAME_MJPEG) }
-        val best = UsbWebcamMode.pick(modes, wantW, wantH, wantFps) ?: return null
-        val src = sizes[modes.indexOf(best)]
-        return src.clone().also { it.fps = UsbWebcamMode.fpsFor(src.fpsList.orEmpty(), wantFps, src.fps) }
-    }
-
-    private fun bestFps(s: Size): Int = s.fpsList?.maxOrNull() ?: s.fps
 
     private fun isWebcam(d: UsbDevice): Boolean =
         d.deviceClass == UsbConstants.USB_CLASS_VIDEO ||
@@ -290,6 +308,7 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         try { helper?.stopListening() } catch (e: Exception) { Log.w(TAG, "stopListening", e) }
         surface?.release(); surface = null
     }
+
     override fun stopCapture() {
         if (stopped) return
         stopped = true
@@ -319,6 +338,7 @@ class UvcVideoCapturer(private val onState: (String) -> Unit) : VideoCapturer {
         private const val TAG = "UvcVideoCapturer"
         private const val ATTACH_WAIT_MS = 4000L
         private const val CLOSE_WAIT_MS = 2000L
+        private const val CONTROL_TIMEOUT_MS = 500
         private const val POWERLINE_50HZ = 1       // UVC power line frequency control: 1 = 50 Hz, 2 = 60 Hz
         private const val MODE_WAIT_MS = 6000L     // the first data of a webcam arrives about 3 s after the start
         private const val MIN_FRAMES = 20L          // within MODE_WAIT_MS: even 5 fps gets there

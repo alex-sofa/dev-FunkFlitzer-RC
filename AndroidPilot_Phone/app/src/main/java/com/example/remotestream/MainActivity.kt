@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
@@ -14,8 +15,14 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Choreographer
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -34,15 +41,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
+import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 
 /**
- * Single-screen UI (built in code, no XML layouts):
- *   [ server URL ........ ] [Start/Stop]
- *   [x] Show camera preview
- *   status line
- *   [ debug info (stream + device) ] [ local camera preview ]
+ * UI built in code (no XML layouts), landscape:
+ *   [Stream] [USB debug]  status ..........................  [Settings] [Start/Stop]
+ *   stopped:    server URL, camera choice and the switches
+ *   streaming:  [ debug info ] [ camera preview, as large as the screen allows ]   (tap the preview: with / without the info)
  */
 class MainActivity : AppCompatActivity() {
 
@@ -58,7 +68,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var usbH264Switch: SwitchCompat
     private lateinit var trackSwitch: SwitchCompat
     private lateinit var debugSwitch: SwitchCompat
-    private lateinit var streamPage: LinearLayout
+    private lateinit var streamPage: FrameLayout
     private lateinit var usbPage: LinearLayout
     private lateinit var tabStream: Button
     private lateinit var tabUsb: Button
@@ -79,8 +89,18 @@ class MainActivity : AppCompatActivity() {
     private var localUntilMs = 0L         // keep sending a moment after Disarm, so the board really sees ARM=0
     private var telemetry: TelemetrySource? = null
     private lateinit var status: TextView
-    private lateinit var stats: TextView
+    private lateinit var statsLeft: TextView
+    private lateinit var statsRight: TextView
+    private lateinit var statsPage: ScrollView
+    private lateinit var previewHint: TextView
+    private lateinit var tabStats: Button
+    private var currentTab = 0           // 0 stream, 1 statistics, 2 USB debug
     private lateinit var preview: SurfaceViewRenderer
+    private lateinit var settingsPage: ScrollView
+    private lateinit var livePage: LinearLayout
+    private lateinit var previewBox: FrameLayout
+    private lateinit var settingsButton: Button
+    private var showSettings = false      // while streaming: the settings page instead of the live view
 
     private var signaling: SignalingClient? = null
     private var streamer: WebRtcStreamer? = null
@@ -158,10 +178,9 @@ class MainActivity : AppCompatActivity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
+            setPadding(dp(8), 0, dp(8), dp(8))
         }
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         urlInput = EditText(this).apply {
             hint = "wss://game.malpy.de/?lobby=Default&room=car1"
             setSingleLine()
@@ -171,9 +190,7 @@ class MainActivity : AppCompatActivity() {
             text = "Start"
             setOnClickListener { if (running) stopStreaming() else requestAndStart() }
         }
-        row.addView(urlInput, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        row.addView(toggle, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        root.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(urlInput, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         val prefs = getPreferences(Context.MODE_PRIVATE)
         previewSwitch = SwitchCompat(this).apply {
@@ -181,7 +198,7 @@ class MainActivity : AppCompatActivity() {
             isChecked = prefs.getBoolean(PREF_PREVIEW, true)
             setOnCheckedChangeListener { _, on ->
                 prefs.edit().putBoolean(PREF_PREVIEW, on).apply()
-                applyPreviewVisibility(on)
+                updateStreamViews()
                 streamer?.setPreviewEnabled(on)
                 renderDebug()
             }
@@ -258,74 +275,140 @@ class MainActivity : AppCompatActivity() {
 
         fun pair(a: View, b: View) = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(a, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(a, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(16) })
             addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
-        root.addView(pair(previewSwitch, telemetrySwitch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(pair(controlSwitch, rearSwitch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(pair(usbCamSwitch, usbH264Switch), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(trackSwitch, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        fun line(v: View) = root.addView(v, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) })
+        line(pair(previewSwitch, telemetrySwitch))
+        line(pair(controlSwitch, rearSwitch))
+        line(pair(usbCamSwitch, usbH264Switch))
+        line(pair(trackSwitch, View(this)))
+        settingsPage = ScrollView(this).apply { addView(root) }
 
-        status = TextView(this).apply { text = "Idle" }
-        root.addView(status)
-
-        stats = TextView(this).apply {
-            typeface = android.graphics.Typeface.MONOSPACE
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextIsSelectable(false)
+        // The live view: the camera preview with all the room there is. The numbers are on the statistics tab.
+        preview = SurfaceViewRenderer(this).apply { setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT) }
+        previewHint = TextView(this).apply {
+            setTextColor(Color.LTGRAY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            gravity = Gravity.CENTER
         }
-        val statsScroll = ScrollView(this).apply { addView(stats) }
-        preview = SurfaceViewRenderer(this)
-
-        // Debug info on the left, camera preview on the right (preview is removed when switched off).
-        val content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        content.addView(statsScroll, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-        content.addView(preview, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-        root.addView(content, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        applyPreviewVisibility(previewSwitch.isChecked)
-
-        // Two tabs: the stream settings as before, and a separate page for everything about the USB link to the board.
-        usbPage = buildUsbPage(prefs)
-        fun tabButton(label: String, usb: Boolean) = Button(this).apply {
-            text = label
-            setOnClickListener { showTab(usb) }
+        previewBox = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(preview, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+            addView(previewHint, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
-        tabStream = tabButton("Stream", false)
-        tabUsb = tabButton("USB debug", true)
-        val tabBar = LinearLayout(this).apply {
+        livePage = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(tabStream, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(tabUsb, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(previewBox, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         }
-        streamPage = root
+
+        // The statistics tab: two columns of readable text (sections, grey labels), refreshed once a second.
+        fun statsColumn() = TextView(this).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextIsSelectable(true)
+        }
+        statsLeft = statsColumn()
+        statsRight = statsColumn()
+        statsPage = ScrollView(this).apply {
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(12), dp(4), dp(12), dp(12))
+                addView(statsLeft, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(16) })
+                addView(statsRight, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            })
+        }
+        // Two tabs: the stream, and a separate page for everything about the USB link to the board. One slim bar on top holds the
+        // tabs, the status text and Start / Stop, so the page below gets the rest of the screen.
+        usbPage = buildUsbPage(prefs)
+        fun barButton(b: Button) = b.apply { isAllCaps = false; minWidth = 0; minimumWidth = 0; setPadding(dp(12), 0, dp(12), 0) }
+        fun tabButton(label: String, tab: Int) = barButton(Button(this).apply {
+            text = label
+            setOnClickListener { showTab(tab) }
+        })
+        tabStream = tabButton("Stream", 0)
+        tabStats = tabButton("Stats", 1)
+        tabUsb = tabButton("USB debug", 2)
+        status = TextView(this).apply {
+            text = "Idle"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        settingsButton = barButton(Button(this).apply { setOnClickListener { showSettings = !showSettings; updateStreamViews() } })
+        barButton(toggle)
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(tabStream, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+            addView(tabStats, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+            addView(tabUsb, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+            addView(status, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(settingsButton, LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+            addView(toggle, LinearLayout.LayoutParams(dp(96), dp(48)))
+        }
+        streamPage = FrameLayout(this).apply {
+            addView(settingsPage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(livePage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
         val frame = FrameLayout(this).apply {
             addView(streamPage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(statsPage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(usbPage, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(tabBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(frame, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
         setContentView(outer)
-        showTab(false)
+        showTab(0)
         onDebugChanged(debugSwitch.isChecked)
         renderDebug()
     }
 
+    /** Settings or live view, what the live view contains, and the system bars (hidden while the live view is shown). */
+    private fun updateStreamViews() {
+        val onStream = currentTab == 0
+        val live = running && !showSettings
+        settingsPage.visibility = if (live) View.GONE else View.VISIBLE
+        livePage.visibility = if (live) View.VISIBLE else View.GONE
+        val withPreview = previewSwitch.isChecked && track == null   // the track camera has no preview
+        preview.visibility = if (withPreview) View.VISIBLE else View.INVISIBLE
+        previewHint.text = if (withPreview) "" else if (track != null) "Track camera: no preview.\nThe numbers are on the Stats tab." else "Preview is off.\nThe numbers are on the Stats tab."
+        settingsButton.visibility = if (running && onStream) View.VISIBLE else View.GONE
+        settingsButton.text = if (showSettings) "Live view" else "Settings"
+        applySystemBars(live && onStream)
+    }
+    private fun applySystemBars(hide: Boolean) {
+        val c = WindowCompat.getInsetsController(window, window.decorView)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (hide) c.hide(WindowInsetsCompat.Type.systemBars()) else c.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) updateStreamViews()   // dialogs and the app switcher bring the system bars back
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun showTab(usb: Boolean) {
-        streamPage.visibility = if (usb) View.GONE else View.VISIBLE
-        usbPage.visibility = if (usb) View.VISIBLE else View.GONE
-        tabStream.alpha = if (usb) 0.5f else 1f
-        tabUsb.alpha = if (usb) 1f else 0.5f
+    private fun showTab(tab: Int) {
+        currentTab = tab
+        streamPage.visibility = if (tab == 0) View.VISIBLE else View.GONE
+        statsPage.visibility = if (tab == 1) View.VISIBLE else View.GONE
+        usbPage.visibility = if (tab == 2) View.VISIBLE else View.GONE
+        tabStream.alpha = if (tab == 0) 1f else 0.5f
+        tabStats.alpha = if (tab == 1) 1f else 0.5f
+        tabUsb.alpha = if (tab == 2) 1f else 0.5f
+        updateStreamViews()
+        if (tab == 1) renderDebug()
         // A button that is held while the page disappears would never see its "up" event.
         heldSteer = 0; heldThrottle = 0
         ui.removeCallbacks(usbTick)
-        if (usb) ui.post(usbTick)
+        if (tab == 2) ui.post(usbTick)
     }
-
     // ---- debug mode: USB test and drive buttons ----
 
     /** A button that acts while it is held (touch down / up), like a stick: let go and the command is gone. */
@@ -502,10 +585,6 @@ class MainActivity : AppCompatActivity() {
         renderUsb()
     }
 
-    private fun applyPreviewVisibility(on: Boolean) {
-        preview.visibility = if (on) View.VISIBLE else View.GONE
-    }
-
     // ---- debug overlay ----
 
     private fun startMonitoring() {
@@ -539,27 +618,50 @@ class MainActivity : AppCompatActivity() {
 
         val rt = Runtime.getRuntime()
         val heapMb = (rt.totalMemory() - rt.freeMemory()) / 1048576
-        val uiLine = "UI    thread %d fps   worst %.0f ms   janky %d".format(uiFrames, uiWorstMs, uiJanky)
+        val uiLine = "ui|thread %d fps, worst %.0f ms, janky %d\n".format(uiFrames, uiWorstMs, uiJanky)
         if (monitoring) { uiFrames = 0; uiWorstMs = 0.0; uiJanky = 0 }
 
-        return "device thermal %s   batt %.1fC %d%%%s\n".format(
-            thermal, tempC, level, if (charging) " (charging)" else "") +
-            "app   CPU %.0f%% (100%% = 1 of %d cores)   heap %d MB\n".format(
-                cpuPct, rt.availableProcessors(), heapMb) +
-            uiLine + "\n" +
-            "preview %s".format(if (previewSwitch.isChecked) "ON" else "OFF")
+        return "## Phone\n" +
+            "thermal|%s, battery %.1f C %d%%%s\n".format(thermal, tempC, level, if (charging) " (charging)" else "") +
+            "app|CPU %.0f%% (100%% = 1 of %d cores), heap %d MB\n".format(cpuPct, rt.availableProcessors(), heapMb) +
+            uiLine +
+            "preview|%s".format(if (previewSwitch.isChecked) "on" else "off")
     }
 
     private fun renderDebug() {
-        val header = if (running) "room ${room.ifEmpty { "-" }}\n" else ""
-        stats.text = header +
-            (if (streamStats.isNotEmpty()) streamStats + "\n" else "") +
-            (control?.let { it.statusText() + "\n" } ?: "") +
-            (track?.let { it.statusText() + "\n" } ?: "") +
-            (telemetry?.let { it.statusText() + "\n" } ?: "") + "\n" +
-            deviceStats()
+        val parts = streamStats.split("@@\n", limit = 2)
+        val left = if (!running) "## Stream\nstate|not streaming, press Start\n" else "## Connection\nroom|${room.ifEmpty { "-" }}\n" + parts[0].removePrefix("## Connection\n")
+        val extras = (control?.let { "## USB link to the board\n" + it.statusText() + "\n\n" } ?: "") +
+            (track?.let { "## Track camera\n" + it.statusText() + "\n\n" } ?: "") +
+            (telemetry?.let { "## Sensors (accel + GPS)\n" + it.statusText() + "\n\n" } ?: "")
+        statsLeft.text = styled(left)
+        statsRight.text = styled((parts.getOrElse(1) { "" }) + extras + deviceStats())
     }
 
+    /** Sections ("## Title") in bold teal, row labels ("label|value") in grey and aligned, the rest as it is. */
+    private fun styled(text: String): CharSequence {
+        val out = SpannableStringBuilder()
+        for (line in text.trimEnd('\n').split('\n')) {
+            val start = out.length
+            val bar = line.indexOf('|')
+            when {
+                line.startsWith("## ") -> {
+                    out.append(line.substring(3))
+                    out.setSpan(StyleSpan(android.graphics.Typeface.BOLD), start, out.length, 0)
+                    out.setSpan(ForegroundColorSpan(0xFF00796B.toInt()), start, out.length, 0)
+                    out.setSpan(RelativeSizeSpan(1.15f), start, out.length, 0)
+                }
+                bar in 0..14 -> {
+                    out.append(line.substring(0, bar).padEnd(LABEL_WIDTH))
+                    out.setSpan(ForegroundColorSpan(0xFF757575.toInt()), start, out.length, 0)
+                    out.append(line.substring(bar + 1))
+                }
+                else -> out.append(line)
+            }
+            out.append('\n')
+        }
+        return out
+    }
     private fun requestAndStart() {
         fun missing(p: String) = ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED
         val needed = ArrayList<String>()
@@ -648,6 +750,8 @@ class MainActivity : AppCompatActivity() {
         room = android.net.Uri.parse(url.replaceFirst("ws", "http")).getQueryParameter("room") ?: "default"
         running = true
         toggle.text = "Stop"
+        showSettings = false
+        updateStreamViews()
         sig.connect(url)
         startMonitoring()
     }
@@ -674,6 +778,8 @@ class MainActivity : AppCompatActivity() {
         room = "track $name"
         running = true
         toggle.text = "Stop"
+        showSettings = false
+        updateStreamViews()
         setStatus("Track camera '$name': connecting ...")
         t.start(trackUrl)
         startMonitoring()
@@ -714,6 +820,8 @@ class MainActivity : AppCompatActivity() {
         streamStats = ""; room = ""
         renderDebug()
         releaseWifiLock()
+        showSettings = false
+        updateStreamViews()
         setStatus("Stopped")
     }
 
@@ -758,6 +866,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREF_USB_H264 = "usb_webcam_h264"
         private const val PREF_TRACK = "track_camera"
         private const val PREF_DEBUG = "debug_mode"
+        private const val LABEL_WIDTH = 12     // column of the labels on the statistics tab
         private val THERMAL_NAMES = listOf("NONE", "LIGHT", "MODERATE", "SEVERE", "CRITICAL", "EMERGENCY", "SHUTDOWN")
     }
 }
