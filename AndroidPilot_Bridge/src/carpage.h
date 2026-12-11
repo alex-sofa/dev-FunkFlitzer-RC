@@ -37,6 +37,9 @@ struct Stats {
   uint32_t dropped = 0;      // bytes the frame parser threw away (garbage, bad CRC)
   int32_t usbAgeMs = -1;     // ms since the last valid USB frame, -1 = never
   int32_t webAgeMs = -1;
+  uint32_t bleFrames = 0;    // valid frames over Bluetooth LE (ESP32 family, blelink.h)
+  int32_t bleAgeMs = -1;
+  uint32_t refused = 0;      // frames of the phone link that was not in control (USB and BLE at the same time)
   uint32_t failsafes = 0;    // times the failsafe has fired
   uint32_t arms = 0;
   uint32_t loopMaxMs = 0;    // slowest pass through loop() in the last second
@@ -115,7 +118,7 @@ function render(){
   const rows=[
     ['Car','type '+st.car+', '+a+(st.failsafe?', failsafe (no frames)':'')+'   steer '+st.steer+' %, throttle '+st.thr+' %, lights '+(st.lt?'on':'off')],
     ...(st.car==='hbridge'?[['Motor current',st.cur<0?'no reading':st.cur+' mA'],['Battery',st.vbat<0?'no reading':(st.vbat/1000).toFixed(2)+' V']]:[]),
-    ['Frames','ok '+st.frames+' (USB '+st.usb+', web '+st.web+'), last USB '+ago(st.usbAge)+', last web '+ago(st.webAge)],
+    ['Frames','ok '+st.frames+' (USB '+st.usb+', BLE '+st.ble+', web '+st.web+'), last USB '+ago(st.usbAge)+', last BLE '+ago(st.bleAge)+', last web '+ago(st.webAge)+(st.refused?', ignored '+st.refused:'')],
     ['Serial in',st.rx+' bytes, '+st.dropped+' dropped by the parser'],
     ['Failsafes',st.failsafes+' times, armed '+st.arms+' times'],
     ['Slowest loop',st.loopMax+' ms in the last second'],
@@ -220,6 +223,9 @@ inline void sendState() {
   j += F(",\"dropped\":"); j += String((unsigned long)s.dropped);
   j += F(",\"usbAge\":"); j += String((long)s.usbAgeMs);
   j += F(",\"webAge\":"); j += String((long)s.webAgeMs);
+  j += F(",\"ble\":"); j += String((unsigned long)s.bleFrames);
+  j += F(",\"bleAge\":"); j += String((long)s.bleAgeMs);
+  j += F(",\"refused\":"); j += String((unsigned long)s.refused);
   j += F(",\"failsafes\":"); j += String((unsigned long)s.failsafes);
   j += F(",\"arms\":"); j += String((unsigned long)s.arms);
   j += F(",\"loopMax\":"); j += String((unsigned long)s.loopMaxMs);

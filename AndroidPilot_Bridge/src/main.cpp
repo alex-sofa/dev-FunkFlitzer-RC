@@ -1,6 +1,6 @@
 // RemoteStream RC controller (ESP8266 baseline, ESP32-S3 supported: see board.h; car types: see car.h).
 //
-// The phone app writes 6-byte control frames over USB serial (see Shared/protocol/PROTOCOL.md and Shared/esp/src/protocol.h).
+// The phone app writes 6-byte control frames over USB serial or, on the ESP32 family, over Bluetooth LE (blelink.h; see Shared/protocol/PROTOCOL.md and Shared/esp/src/protocol.h).
 // What happens to the commands depends on the car type (car.h): an R30-class car gets one steering servo and one ESC/throttle with standard
 // RC PWM (1000..2000 us, 1500 us = neutral); an H-bridge car gets PWM on the inputs of its two motor drivers, two LEDs and analog readings.
 // Everything below is the same for both, and enforces the safety rules:
@@ -18,6 +18,7 @@
 
 #include <Arduino.h>
 
+#include "blelink.h"
 #include "board.h"
 #include "car.h"
 #include "carpage.h"
@@ -34,12 +35,14 @@ constexpr uint32_t FAILSAFE_MS = 250;
 // a weak signal), so it gets a longer window; the phone link over USB keeps the 250 ms.
 constexpr uint32_t WEB_FAILSAFE_MS = 600;
 constexpr uint32_t STATUS_PERIOD_MS = 200;
-constexpr uint32_t USB_FRESH_MS = 1000;  // a USB frame this recent means "the phone is connected": Wi-Fi is switched off, the web drive test refused
-constexpr uint32_t USB_IDLE_MS = 5000;   // no USB frame for this long (and not armed): Wi-Fi comes back
+constexpr uint32_t USB_FRESH_MS = 1000;  // a phone frame (USB or BLE) this recent means "that link is in control": Wi-Fi off, web drive test and
+                                         // the other phone link refused
+constexpr uint32_t USB_IDLE_MS = 5000;   // no phone frame for this long (and not armed): Wi-Fi comes back
 constexpr int8_t ARM_MAX_THROTTLE = 5;  // throttle must be within +-5 % to arm
 // -----------------------------------------------------------------------------------------------
 
-proto::Parser parser;
+proto::Parser parser;     // USB serial
+proto::Parser bleParser;  // BLE (blelink.h): its own parser, so bytes of the two links never mix
 
 bool armed = false;
 bool lightsOn = false;
@@ -58,6 +61,10 @@ uint32_t framesOk = 0;
 uint32_t usbFrames = 0, webFrames = 0, bytesRx = 0, failsafeCount = 0, armCount = 0;
 uint32_t lastUsbMs = 0, lastWebMs = 0;
 bool usbSeen = false, webSeen = false;
+uint32_t bleFrames = 0, lastBleMs = 0, refusedFrames = 0;  // refused = frames of the phone link that is not in control
+bool bleSeen = false;
+bool bleReplayDue = false;       // a new BLE connection: send the log so far with its first frame (the phone has subscribed by then)
+uint32_t bleConnectsSeen = 0, bleDisconnectsSeen = 0;
 uint32_t loopMaxUs = 0, lastSummaryMs = 0;
 bool refusalLogged = false;
 
@@ -133,7 +140,22 @@ static void setLights(bool on) {
   car::setLights(on);
 }
 
-/** One valid command from the phone ("usb") or from the debug drive test ("web"): the same rules apply to both. */
+static bool fresh(bool seen, uint32_t lastMs, uint32_t now) { return seen && (uint32_t)(now - lastMs) < USB_FRESH_MS; }
+static bool usbInControl(uint32_t now) { return fresh(usbSeen, lastUsbMs, now); }
+static bool bleInControl(uint32_t now) { return fresh(bleSeen, lastBleMs, now); }
+
+/** A frame from the phone link that is not in control: ignored (logged once per takeover attempt). */
+static void refuse(const char* src) {
+  static uint32_t lastLogMs = 0;
+  refusedFrames++;
+  const uint32_t now = millis();
+  if ((uint32_t)(now - lastLogMs) > 5000) {
+    lastLogMs = now;
+    dlog::info("frames over %s ignored: the other phone link is in control", src);
+  }
+}
+
+/** One valid command from the phone ("usb" or "ble") or from the debug drive test ("web"): the same rules apply to both. */
 static void onCommand(const proto::Command& c, const char* src, int steerUs = 0, int thrUs = 0) {
   if (failsafe) dlog::info("link up: first frame from %s", src);
   lastFrameMs = millis();
@@ -180,8 +202,8 @@ static bool webDrive(int steerUs, int throttleUs, bool arm, bool lights, const c
     *error = "Debug mode is off: turn it on first.";
     return false;
   }
-  if (usbSeen && (uint32_t)(now - lastUsbMs) < USB_FRESH_MS) {
-    *error = "The phone link is active (USB frames are arriving): the drive test is refused.";
+  if (usbInControl(now) || bleInControl(now)) {
+    *error = "The phone link is active (USB or BLE frames are arriving): the drive test is refused.";
     return false;
   }
   proto::Command c;
@@ -208,8 +230,10 @@ void setup() {
 
   Serial.begin(115200);
   Serial.println();
+  ble::begin(HOSTNAME);   // BLE link (ESP32 family; does nothing on the ESP8266). Advertising starts in loop().
   dlog::info("RemoteStream RC controller ready (" BOARD_NAME ", car: %s), last reset: %s", car::NAME, dlog::resetReason());
   if (dlog::debug()) dlog::info("debug mode ON (build default)");
+  if (ble::ENABLED) dlog::info("BLE link on, name %s", HOSTNAME);
 
   carpage::driveFn() = webDrive;
   // Wi-Fi + OTA only when src/secrets.h exists (see network.h); otherwise the radio is switched off as before.
@@ -229,10 +253,43 @@ void loop() {
     proto::Command cmd;
     bytesRx++;
     if (parser.feed((uint8_t)Serial.read(), cmd)) {
+      if (bleInControl(millis())) { refuse("USB"); continue; }
       lastUsbMs = millis();
       usbSeen = true;
       usbFrames++;
       onCommand(cmd, "usb");
+    }
+  }
+
+  // The same for the BLE link (bytes copied out of the BLE task's buffer).
+  if (ble::ENABLED) {
+    if (ble::connects != bleConnectsSeen) {
+      bleConnectsSeen = ble::connects;
+      dlog::info("BLE: phone connected");
+      bleReplayDue = true;
+    }
+    if (ble::disconnects != bleDisconnectsSeen) {
+      bleDisconnectsSeen = ble::disconnects;
+      dlog::info("BLE: phone disconnected (reason 0x%x)", ble::lastReason);
+    }
+    uint8_t buf[64];
+    for (int budget = 4; budget > 0; budget--) {
+      const size_t n = ble::read(buf, sizeof(buf));
+      if (n == 0) break;
+      for (size_t i = 0; i < n; i++) {
+        proto::Command cmd;
+        bytesRx++;
+        if (!bleParser.feed(buf[i], cmd)) continue;
+        if (usbInControl(millis())) { refuse("BLE"); continue; }
+        if (bleReplayDue) {
+          bleReplayDue = false;
+          dlog::replay();   // the boot / Wi-Fi log for the phone's debug panel (also goes out on the serial line)
+        }
+        lastBleMs = millis();
+        bleSeen = true;
+        bleFrames++;
+        onCommand(cmd, "ble");
+      }
     }
   }
   flushOutputs();  // one servo update for all frames of this pass
@@ -248,15 +305,20 @@ void loop() {
     setLights(false);
   }
 
-  // Wi-Fi and USB control are exclusive: control frames over USB => radio off (and the log is replayed on the serial line for the
-  // phone's debug panel); USB silent for USB_IDLE_MS and not armed => radio back (OTA, status page, drive test).
-  const bool usbActive = usbSeen && (uint32_t)(now - lastUsbMs) < USB_FRESH_MS;
-  if (usbActive && net::radioEnabled() && net::WIFI_WANTED) {
-    dlog::replay();
+  // Wi-Fi and phone control are exclusive: control frames over USB or BLE => Wi-Fi off (for USB the log is replayed on the serial line
+  // for the phone's debug panel; BLE replays it on connecting); both silent for USB_IDLE_MS and not armed => Wi-Fi back (OTA, status page,
+  // drive test). BLE keeps running when Wi-Fi is on (the chip shares its radio between the two).
+  const bool usbActive = usbInControl(now);
+  const bool bleActive = bleInControl(now);
+  if ((usbActive || bleActive) && net::radioEnabled() && net::WIFI_WANTED) {
+    if (usbActive) dlog::replay();
     net::radioOff();
-  } else if (!usbActive && !net::radioEnabled() && !armed && (uint32_t)(now - lastUsbMs) > USB_IDLE_MS) {
+  } else if (!usbActive && !bleActive && !net::radioEnabled() && !armed && (uint32_t)(now - lastUsbMs) > USB_IDLE_MS &&
+             (uint32_t)(now - lastBleMs) > USB_IDLE_MS) {
     net::radioOnAgain();
   }
+  // Not visible over BLE while USB is in control (and never while a phone is connected over BLE, see blelink.h).
+  ble::advertise(!usbActive);
 
   // OTA requests and the firmware upload are only looked at while the car is disarmed (and the radio is on).
   net::loop(!armed);
@@ -271,15 +333,19 @@ void loop() {
     statusDue = false;
     lastStatusMs = t;
     // One line the app shows in its debug panel. "age" = ms since the last valid frame, wifi = joined the network.
-    Serial.printf("S armed=%d fs=%d steer=%d thr=%d lt=%d wifi=%d ok=%lu age=%lu bad=%lu", armed ? 1 : 0, failsafe ? 1 : 0, curSteer,
+    Print& o = ble::out();   // serial line, and the BLE phone if one is connected
+    o.printf("S armed=%d fs=%d steer=%d thr=%d lt=%d wifi=%d ok=%lu age=%lu bad=%lu", armed ? 1 : 0, failsafe ? 1 : 0, curSteer,
                   curThrottle, lightsOn ? 1 : 0, net::connected() ? 1 : 0, (unsigned long)framesOk, (unsigned long)(t - lastFrameMs),
                   (unsigned long)parser.dropped());
-    car::statusExtra(Serial);   // H-bridge car: " cur=<mA> vbat=<mV>"
+    car::statusExtra(o);   // H-bridge car: " cur=<mA> vbat=<mV>"
     if (dlog::debug()) {
-      Serial.printf(" dbg=1 lm=%lu rx=%lu", (unsigned long)(loopMaxUs / 1000), (unsigned long)bytesRx);
+      o.printf(" dbg=1 lm=%lu rx=%lu", (unsigned long)(loopMaxUs / 1000), (unsigned long)bytesRx);
     }
-    Serial.println();
+    if (ble::ENABLED) o.printf(" ln=%s", usbInControl(t) ? "usb" : (bleInControl(t) ? "ble" : "-"));
+    o.println();
   }
+
+  ble::pump();   // queued text lines out to the BLE phone
 
   const uint32_t dur = micros() - loopStartUs;
   if (dur > loopMaxUs) loopMaxUs = dur;
@@ -297,6 +363,9 @@ void loop() {
   s.dropped = parser.dropped();
   s.usbAgeMs = usbSeen ? (int32_t)(t - lastUsbMs) : -1;
   s.webAgeMs = webSeen ? (int32_t)(t - lastWebMs) : -1;
+  s.bleFrames = bleFrames;
+  s.bleAgeMs = bleSeen ? (int32_t)(t - lastBleMs) : -1;
+  s.refused = refusedFrames;
   s.failsafes = failsafeCount;
   s.arms = armCount;
   s.car = car::NAME;
@@ -306,9 +375,10 @@ void loop() {
   if (t - lastSummaryMs >= 1000) {
     lastSummaryMs = t;
     s.loopMaxMs = loopMaxUs / 1000;
-    dlog::verbose("D lm=%lums servo=%lums heap=%u rx=%lu drop=%lu usb=%lu web=%lu rssi=%d", (unsigned long)s.loopMaxMs,
-                  (unsigned long)(flushMaxUs / 1000), (unsigned)ESP.getFreeHeap(), (unsigned long)bytesRx, (unsigned long)s.dropped,
-                  (unsigned long)usbFrames, (unsigned long)webFrames, net::connected() ? (int)WiFi.RSSI() : 0);
+    dlog::verbose("D lm=%lums servo=%lums heap=%u rx=%lu drop=%lu usb=%lu ble=%lu web=%lu ref=%lu rssi=%d", (unsigned long)s.loopMaxMs,
+                  (unsigned long)(flushMaxUs / 1000), (unsigned)ESP.getFreeHeap(), (unsigned long)bytesRx,
+                  (unsigned long)(s.dropped + bleParser.dropped()), (unsigned long)usbFrames, (unsigned long)bleFrames,
+                  (unsigned long)webFrames, (unsigned long)refusedFrames, net::connected() ? (int)WiFi.RSSI() : 0);
     loopMaxUs = 0;
     flushMaxUs = 0;
   }

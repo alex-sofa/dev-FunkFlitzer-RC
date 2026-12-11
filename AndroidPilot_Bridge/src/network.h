@@ -132,7 +132,7 @@ inline void radioOff() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
 #endif
-  dlog::info("Wi-Fi OFF: the USB link owns the board");
+  dlog::info("Wi-Fi OFF: the phone link (USB or BLE) owns the board");
 }
 
 /** The USB link has been silent for a while: Wi-Fi again (a few seconds until the address is back, then OTA and the pages). */
@@ -153,7 +153,7 @@ inline void radioOnAgain() {
   WiFi.setAutoReconnect(true);
 #endif
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  dlog::info("Wi-Fi ON: no USB link, connecting");
+  dlog::info("Wi-Fi ON: no phone link, connecting");
 }
 
 /** Call from loop(). allowOta=false (car armed) means update requests are not even looked at. */

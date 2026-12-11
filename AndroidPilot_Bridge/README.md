@@ -2,6 +2,7 @@
 
 Browser (gamepad / keyboard) → WebRTC data channel `control` → phone app → USB-OTG serial → ESP8266 or ESP32-S3 → servo + ESC.
 One firmware source, two targets: **Wemos D1 mini (ESP8266, baseline)** and **ESP32-S3**. Both use the board's UART-bridge USB port.
+The ESP32-S3 can also be reached over **Bluetooth LE** instead of USB (firmware written, app side not yet): [Bluetooth LE link](#bluetooth-le-link-esp32-family-work-in-progress).
 
 ```
  browser control.js ──(unordered, no retransmit)──► app ControlFrame.decode ──► UsbControlLink (50 Hz tick)
@@ -78,7 +79,8 @@ arming and failsafe logic are shared. Override a pin with a build flag, e.g. `-D
 | Pulse generator | MobaTools `MoToServo` (timer interrupt, non-blocking; pinned to 3.0.0) | LEDC hardware PWM (no jitter from Wi-Fi) |
 | Control link | `Serial` = USB-serial chip of the board | `Serial` = UART0 = the **UART-bridge USB port** (labelled UART / COM), **not** the native USB port |
 | Status LED (heartbeat, patterns below) | on-board LED (active low) | none unless `-DPIN_STATUS_LED=<pin>` (the DevKitC LED is RGB) |
-| Build size (Wi-Fi + OTA + web updater) | 347 KB | 774 KB |
+| Build size (Wi-Fi + OTA + web updater) | 347 KB | 774 KB; 960 KB with the BLE link (`-DBLE_LINK=0`: 774 KB) |
+| Bluetooth LE link to the phone | not possible (no Bluetooth) | on by default, see below |
 
 **Status LED patterns** (from the first loop pass after power-up, not blocking; priority from the top):
 
@@ -92,6 +94,29 @@ arming and failsafe logic are shared. Override a pin with a build flag, e.g. `-D
 
 The ESP32-S3 is verified to **build** (both envs); it has **not** been run on hardware yet. Check on the first run: the phone opens the UART-bridge port
 (CP210x / CH34x, DTR/RTS handling is the same as for the D1 mini), the `S armed=...` line arrives, and the three pins do what the table says.
+
+## Bluetooth LE link (ESP32 family, work in progress)
+
+The phone can drive the car over Bluetooth LE instead of the USB cable. That frees the phone's only USB port (for example for the USB webcam without a hub).
+Code: [`src/blelink.h`](src/blelink.h), library NimBLE-Arduino 2.x.
+
+* **Same protocol:** the phone writes the same 6-byte frames, the board sends the same `S ...` / `# ...` lines. Arming, the 250 ms failsafe and the
+  limits are unchanged.
+* **GATT layout** ("Nordic UART" style, so generic BLE terminal apps can be used for tests): service `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`,
+  RX `6E400002-...` (write / write without response: frames from the phone, one write may hold several frames), TX `6E400003-...` (notify: text lines in
+  pieces of at most MTU - 3 bytes, the phone joins them at the line end). Name in a scan: `HOSTNAME` (default `rc-car`). The board asks for MTU 247 and a
+  connection interval of 7.5 to 15 ms; the phone decides.
+* **USB and BLE never drive together:** the link whose frames arrive first stays in control until it has been silent for 1 s; frames of the other link are
+  ignored (counted as `ignored` on the status page, logged at most every 5 s). The board does not advertise while USB is in control, and only one phone can be
+  connected over BLE. Wi-Fi mode works as for USB: Wi-Fi off while a phone link is in control, back 5 s after both went silent. BLE stays on in Wi-Fi mode.
+* A new BLE connection gets the log so far with its first frame (the phone has subscribed to TX by then). The status line ends with `ln=usb`, `ln=ble` or `ln=-`.
+* Switch: `-DBLE_LINK=0` leaves BLE out. The ESP8266 builds never have it.
+* **Status:** builds for `esp32s3` and `esp32s3_hb`; **not run on hardware**, and the phone app has no BLE link yet.
+* **To do:**
+  * **Security:** any phone nearby can connect while the board advertises. Planned: LE Secure Connections pairing with a passkey, one bonded phone.
+  * App: `BleControlLink` next to `UsbControlLink`, setting "Control link: USB / Bluetooth", reconnect after a drop, latency comparison on the debug tab.
+  * Plain ESP32 target (board not chosen yet), and the board's 5 V from the car instead of the phone (with BLE there is no cable to the phone).
+  * Measure: arm round trip and lost frames compared with USB; effect on the phone's video uplink (Bluetooth shares the phone's 2.4 GHz radio).
 
 ## Hardware (pins and power)
 

@@ -1,10 +1,10 @@
 // Debug mode flag and a small in-RAM log for the RC controller.
 //
-// `Serial` is the phone link, so nobody can read the board's messages while the car is in use. Everything the firmware says goes
+// `Serial` (and BLE, blelink.h) is the phone link, so nobody can read the board's messages while the car is in use. Everything the firmware says goes
 // into a ring buffer as well; the status page (carpage.h, http://rc-car.local/car) shows it over Wi-Fi, and replay() sends the whole
-// ring to the serial line when the USB link takes over from Wi-Fi.
+// ring to the phone when a phone link takes over (USB from Wi-Fi, or a new BLE connection).
 //
-//   info(...)     always: stored in the ring and printed on Serial as "# text" (the phone ignores lines that do not start with "S ")
+//   info(...)     always: stored in the ring and printed on the phone link(s) as "# text" (the phone ignores lines that do not start with "S ")
 //   verbose(...)  only while debug mode is on: more events and a one-line summary per second
 //
 // debug mode: OFF after every boot unless the build sets -DDEBUG_MODE_DEFAULT=1. It is switched on from the status page (only while the
@@ -13,6 +13,8 @@
 
 #include <Arduino.h>
 #include <stdarg.h>
+
+#include "blelink.h"
 #if !defined(ESP8266)
 #include <esp_system.h>
 #endif
@@ -49,8 +51,8 @@ inline void vadd(bool toSerial, const char* fmt, va_list ap) {
   r.atMs[i] = millis();
   r.count++;
   if (toSerial) {
-    Serial.print("# ");
-    Serial.println(r.text[i]);
+    ble::out().print("# ");
+    ble::out().println(r.text[i]);
   }
 }
 
@@ -72,18 +74,19 @@ inline void verbose(const char* fmt, ...) {
 }
 
 /**
- * Prints the whole ring on Serial (oldest first, with the board's uptime), so the phone's USB debug panel also shows what happened
+ * Prints the whole ring on the phone link(s) (oldest first, with the board's uptime), so the phone's USB debug panel also shows what happened
  * before it connected (boot, Wi-Fi, OTA). Called when the USB link takes over from Wi-Fi. About 2 KB, a fraction of a second at 115200.
  */
 inline void replay() {
   const Ring& r = ring();
   const uint32_t n = r.count < (uint32_t)LINES ? r.count : (uint32_t)LINES;
-  Serial.println("# --- log so far (board uptime in s) ---");
+  Print& o = ble::out();
+  o.println("# --- log so far (board uptime in s) ---");
   for (uint32_t k = 0; k < n; k++) {
     const uint32_t i = (r.count - n + k) % LINES;
-    Serial.printf("# [%lu.%03lu] %s\n", (unsigned long)(r.atMs[i] / 1000), (unsigned long)(r.atMs[i] % 1000), r.text[i]);
+    o.printf("# [%lu.%03lu] %s\n", (unsigned long)(r.atMs[i] / 1000), (unsigned long)(r.atMs[i] % 1000), r.text[i]);
   }
-  Serial.println("# --- end of log ---");
+  o.println("# --- end of log ---");
 }
 
 inline const char* resetReason() {
